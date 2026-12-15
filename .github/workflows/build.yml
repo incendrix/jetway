@@ -1,0 +1,51 @@
+# GitHub Actions: a robot that runs on GitHub's computers every time code
+# is pushed. This one does two jobs:
+#
+#   1. build   Checks the code and builds the game. If this fails, the
+#              change has a mistake. Shows as a green tick or red cross
+#              next to each commit and pull request.
+#
+#   2. publish Puts the built game on GitHub Pages, a free website, so you
+#              can play it from a link on your phone. It only runs for the
+#              main branch, and only after you switch Pages on (see
+#              README: "Play it on your phone").
+
+name: Build and publish
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch: # adds a "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci # install the exact package versions from package-lock.json
+      - run: npm run build # type check, then pack the game into dist/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
