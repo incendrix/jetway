@@ -2,6 +2,19 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.3.0 · 2026-12-15 · Playtest feedback, round 2
+
+- New Website upgrade, "More travellers": more people walk in the entrance.
+- Upgrades unlock in steps. Only bag fees, the scanner and stowing speed are open at the start; buying levels opens the rest. Each locked card says what opens it.
+- The upgrade list has a tab per area: Website, Check-in, Security, Waiting, Gate, Plane and General. A green dot marks a tab with something you can afford.
+- Much smaller steps per level (boarding pass +1%, bag fee +10 cents) with steeper costs. Why: the old numbers sold 78 upgrades in an hour and each level jumped too far. The simulator now buys about 22 in the first 20 minutes and 44 in the first hour.
+- Real queue lanes: check-in and security have rope lines that snake back and forth, people walk to the back of the line, and the line moves up in order. Why: people looked like they were jumping to the front.
+- People who find the waiting area full now wait in a line beside its door, in the order they arrived, instead of on top of the security area.
+- The gate is bigger, with one lane per boarding zone leading to the desk.
+- People who checked in online walk a side path past the check-in lines.
+- The carry-on bag is now the only marker on a passenger. The white boarding-pass card is gone.
+- Saves use a new format, so old saves start fresh.
+
 ## 0.2.0 · 2026-12-15 · Passenger flow for the first playtest
 
 - Passengers now take the whole trip: entrance, check-in booths (boarding-pass holders skip them and keep their bags), the security scanner or the bypass lane with a fast pass, an open-floor waiting area with a room limit, the gate, the jet bridge and their seat.
