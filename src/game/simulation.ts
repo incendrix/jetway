@@ -5,8 +5,8 @@
  * ("ticks"). Each tick:
  *   1. new passengers walk in while there are tickets left to sell,
  *   2. everyone in the terminal walks, queues or gets served,
- *   3. the plane turns around, boards, flies or lands,
- *   4. everyone in the jet bridge and cabin walks, stows, shuffles or sits.
+ *   3. the plane taxis, unloads, boards, flies or comes back,
+ *   4. everyone in the jet bridge and cabin walks, stows or sits.
  *
  * Keeping the rules apart from the graphics means the headless simulator
  * (tools/simulate.ts) and the tests (tests/) can run hours of play in
@@ -15,7 +15,7 @@
 import { balance } from '../data/balance.ts';
 import { chance, random } from './rng.ts';
 import { computeStats, type Stats } from './stats.ts';
-import type { GameState, Manifest, Passenger, Stage } from './state.ts';
+import type { Arrival, GameState, Manifest, Passenger, Stage } from './state.ts';
 
 /** The longest slice of time one tick may cover, so fast speeds stay accurate. */
 const MAX_STEP_SECONDS = 0.1;
@@ -62,19 +62,9 @@ export function rowOf(seat: number): number {
   return Math.floor(seat / balance.plane.seatsPerRow);
 }
 
-/** Column of a seat: 0 window, 1 aisle (left) | 2 aisle, 3 window (right). */
-export function columnOf(seat: number): number {
+/** Side of a seat: 0 right of the aisle, 1 left. */
+export function sideOf(seat: number): number {
   return seat % balance.plane.seatsPerRow;
-}
-
-export function isWindow(seat: number): boolean {
-  const c = columnOf(seat);
-  return c === 0 || c === balance.plane.seatsPerRow - 1;
-}
-
-/** The aisle seat next to a window seat. */
-export function neighborOf(seat: number): number {
-  return columnOf(seat) === 0 ? seat + 1 : seat - 1;
 }
 
 /**
@@ -92,10 +82,20 @@ export function rowPosition(row: number): number {
   return row + 1;
 }
 
-
 /** The on-time target for a flight of this many seats, in seconds of boarding. */
 export function scheduleSeconds(seats: number): number {
   return balance.flight.scheduleBaseSeconds + balance.flight.schedulePerSeatSeconds * seats;
+}
+
+/** Seats on the plane with these stats. */
+export function seatsFor(s: Stats): number {
+  return s.planeRows * balance.plane.seatsPerRow;
+}
+
+/** Has boarding started for the flight at the gate? Then the groups are closed. */
+export function groupsClosed(state: GameState): boolean {
+  const plane = state.plane;
+  return (plane.phase === 'boarding' && plane.zonesCalled > 0) || plane.phase === 'closing' || plane.phase === 'taxiOut';
 }
 
 /* ---------- 1. Tickets and arrivals ---------- */
@@ -104,8 +104,7 @@ export function scheduleSeconds(seats: number): number {
 function openFlights(state: GameState): [number, number] {
   // Once zone 1 is called the boarding groups are closed, so tickets for
   // this flight stop selling too.
-  const closed = state.plane.phase === 'flying' || (state.plane.phase === 'boarding' && state.plane.zonesCalled > 0);
-  const first = closed ? state.plane.flight + 1 : state.plane.flight;
+  const first = groupsClosed(state) ? state.plane.flight + 1 : state.plane.flight;
   return [first, first + balance.arrivals.bookAheadFlights];
 }
 
@@ -118,12 +117,24 @@ function manifestFor(state: GameState, flight: number, seats: number): Manifest 
   return m;
 }
 
-/** A new passenger walks in every few seconds, while there are seats left to sell. */
+/** People in the check-in line or walking to it. */
+function checkinLineCount(state: GameState): number {
+  return state.checkinQueue.length + state.passengers.filter((p) => p.stage === 'toCheckin' && !p.boardingPass).length;
+}
+
+/**
+ * A new passenger walks in every few seconds, while there are seats left to
+ * sell and room at the back of the check-in line.
+ */
 function spawnPassengers(state: GameState, dt: number, s: Stats): void {
   state.arriveTimer -= dt;
   while (state.arriveTimer <= 0) {
+    if (checkinLineCount(state) >= balance.checkin.linePlaces) {
+      state.arriveTimer = 0; // the line is out the door: wait for room
+      return;
+    }
     const [first, last] = openFlights(state);
-    const seats = s.planeRows * balance.plane.seatsPerRow;
+    const seats = seatsFor(s);
     let m: Manifest | undefined;
     for (let f = first; f <= last && !m; f++) {
       const candidate = manifestFor(state, f, seats);
@@ -165,10 +176,15 @@ function setStage(p: Passenger, stage: Stage, seconds = 0): void {
   p.duration = seconds;
 }
 
-/** Count a timer down. True once it reaches zero. */
+/** Count a timer down. True once it reaches zero. Held people keep a timer of 0. */
 function countDown(p: Passenger, dt: number): boolean {
-  p.timer -= dt;
+  p.timer = Math.max(0, p.timer - dt);
   return p.timer <= 0;
+}
+
+/** Is this person standing still because the next room is full? (Done being served, nowhere to go.) */
+export function isHeld(p: Passenger): boolean {
+  return p.timer <= 0 && (p.stage === 'checkin' || p.stage === 'scanning' || (p.stage === 'toCheckin' && p.boardingPass));
 }
 
 function earn(state: GameState, amount: number, kind: 'landing' | 'bags' | 'waiting'): void {
@@ -178,21 +194,34 @@ function earn(state: GameState, amount: number, kind: 'landing' | 'bags' | 'wait
   else state.stats.earnedWaiting += amount;
 }
 
+/** Is there room for one more at the back of the security line? */
+function securityHasRoom(state: GameState, s: Stats): boolean {
+  const heading = state.passengers.filter((p) => p.stage === 'toSecurity').length;
+  return state.securityQueue.length + heading < s.securityPlaces;
+}
+
+/** Is there room for one more in the waiting area? */
+function waitingHasRoom(state: GameState, s: Stats): boolean {
+  const inside = state.passengers.filter((p) => p.stage === 'waiting' || p.stage === 'toWaiting').length;
+  return inside < s.waitingRoom;
+}
+
 function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<number, Passenger>): void {
   const w = balance.walk;
   for (const p of state.passengers) {
     switch (p.stage) {
       case 'toCheckin':
         if (!countDown(p, dt)) break;
-        if (p.boardingPass) {
-          setStage(p, 'toSecurity', w.checkinToSecurity); // walk straight past the booths
-        } else {
+        if (!p.boardingPass) {
           setStage(p, 'checkinQueue');
           state.checkinQueue.push(p.id);
-        }
+        } else if (securityHasRoom(state, s)) {
+          setStage(p, 'toSecurity', w.checkinToSecurity); // along the roped lane by the wall
+        } // else: wait at the end of the lane until the security line has room
         break;
       case 'checkin':
-        if (!countDown(p, dt)) break;
+        // Done at the kiosk, but the kiosk holds them until the security line has room.
+        if (!countDown(p, dt) || !securityHasRoom(state, s)) break;
         if (p.carryOn && chance(state, balance.checkin.checkBagChance)) {
           p.carryOn = false; // the bag disappears onto the belt, never to be seen again
           earn(state, s.bagFee * state.tweaks.income, 'bags');
@@ -201,21 +230,20 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
         break;
       case 'toSecurity':
         if (!countDown(p, dt)) break;
-        if (p.fastPass) {
-          setStage(p, 'bypass', balance.security.bypassSeconds);
+        if (p.fastPass && s.fastLane >= 1 && state.fastQueue.length < balance.security.fastLanePlaces) {
+          setStage(p, 'fastQueue');
+          state.fastQueue.push(p.id);
         } else {
           setStage(p, 'securityQueue');
           state.securityQueue.push(p.id);
         }
         break;
       case 'scanning':
-      case 'bypass':
-        if (countDown(p, dt)) setStage(p, 'toWaiting', w.securityToWaiting);
+        // Scanned, but the scanner holds them until the waiting area has room.
+        if (countDown(p, dt) && waitingHasRoom(state, s)) setStage(p, 'toWaiting', w.securityToWaiting);
         break;
       case 'toWaiting':
-        if (!countDown(p, dt)) break;
-        setStage(p, 'outsideWaiting'); // let in below if there's room
-        state.waitingQueue.push(p.id);
+        if (countDown(p, dt)) setStage(p, 'waiting');
         break;
       case 'toZone':
         if (countDown(p, dt)) setStage(p, 'zoneBox');
@@ -226,7 +254,7 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
     }
   }
 
-  // Free check-in booths take the next person in line.
+  // Free kiosks take the next person in line.
   const busy = new Set(state.passengers.filter((p) => p.stage === 'checkin').map((p) => p.booth));
   for (let b = 0; b < s.checkinBooths && state.checkinQueue.length > 0; b++) {
     if (busy.has(b)) continue;
@@ -235,20 +263,20 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
     p.booth = b;
   }
 
-  // The scanner takes the next person in line.
-  if (state.securityQueue.length > 0 && !state.passengers.some((p) => p.stage === 'scanning')) {
-    setStage(byId.get(state.securityQueue.shift()!)!, 'scanning', s.scanSeconds);
+  // Each scanner takes the next person in its line: 0 is the main scanner, 1 the fast lane's.
+  const scanning = new Set(state.passengers.filter((p) => p.stage === 'scanning').map((p) => p.booth));
+  if (!scanning.has(0) && state.securityQueue.length > 0) {
+    const p = byId.get(state.securityQueue.shift()!)!;
+    setStage(p, 'scanning', s.scanSeconds);
+    p.booth = 0;
+  }
+  if (!scanning.has(1) && state.fastQueue.length > 0) {
+    const p = byId.get(state.fastQueue.shift()!)!;
+    setStage(p, 'scanning', s.scanSeconds * balance.security.fastScanMult);
+    p.booth = 1;
   }
 
-  // The waiting area is open floor with a room limit. Whoever is outside
-  // steps in, first come first served, while there's space.
-  let inside = state.passengers.filter((p) => p.stage === 'waiting').length;
-  while (inside < s.waitingRoom && state.waitingQueue.length > 0) {
-    setStage(byId.get(state.waitingQueue.shift()!)!, 'waiting');
-    inside++;
-  }
-
-  // Everyone inside spends a little money (drawn as a soft glow, not money pops).
+  // Everyone waiting spends a little money at the café (drawn as a soft glow, not money pops).
   let income = 0;
   for (const p of state.passengers) {
     if (p.stage === 'waiting' || p.stage === 'zoneBox') income += balance.tiers[p.tier].waitingPerSecond * dt;
@@ -282,9 +310,7 @@ function joinGateLine(state: GameState, p: Passenger, s: Stats, byId: Map<number
 /**
  * Give everyone just called a place in line, back to front. The agent
  * works in sweeps: one person for the back row, one for the row in front of
- * it, and so on to the front, then the next sweep. Everyone is heading for
- * a row in front of the person ahead of them, so nobody has to climb past a
- * passenger stowing a bag, and several rows can stow at once.
+ * it, and so on to the front, then the next sweep.
  */
 function lineUpBackToFront(state: GameState, called: Passenger[], rows: number): void {
   const byRow = new Map<number, Passenger[]>();
@@ -295,7 +321,6 @@ function lineUpBackToFront(state: GameState, called: Passenger[], rows: number):
   }
   let sweeps = 0;
   for (const [row, group] of byRow) {
-    // Random order among people in the same row.
     for (let i = group.length - 1; i > 0; i--) {
       const j = Math.floor(random(state) * (i + 1));
       [group[i], group[j]] = [group[j], group[i]];
@@ -308,47 +333,68 @@ function lineUpBackToFront(state: GameState, called: Passenger[], rows: number):
 
 /* ---------- 3. The plane ---------- */
 
+function setPhase(plane: GameState['plane'], phase: GameState['plane']['phase'], seconds = 0): void {
+  plane.phase = phase;
+  plane.timer = seconds;
+  plane.duration = seconds;
+}
+
 function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byId: Map<number, Passenger>): void {
   const plane = state.plane;
 
-  // As soon as their plane is at the gate, people for this flight leave the
-  // waiting area and stand in their zone's box, so every box is full before
-  // zone 1 is called. Anyone who arrives later goes straight to their box.
-  // Once zone 1 is called, nobody else joins a group: latecomers keep
-  // waiting and take the next plane, and their seat on this one flies empty.
-  if (plane.phase !== 'flying') {
-    const closed = plane.phase === 'boarding' && plane.zonesCalled > 0;
-    for (const p of state.passengers) {
-      if (p.flight !== plane.flight) continue;
-      if (closed) {
-        if (p.stage !== 'zoneBox' && !isBoardingOrAboard(p)) rebook(state, p, s);
-        continue;
-      }
-      if (p.stage !== 'waiting' && p.stage !== 'outsideWaiting') continue;
-      if (p.stage === 'outsideWaiting') state.waitingQueue = state.waitingQueue.filter((id) => id !== p.id);
+  // As soon as a flight is next, its passengers leave the waiting area and
+  // take a place in their zone's box, so the boxes are full by the time the
+  // plane has finished unloading. Once zone 1 is called the groups close:
+  // anyone late takes the next plane, and their seat on this one flies empty.
+  const closed = groupsClosed(state);
+  for (const p of state.passengers) {
+    if (p.flight !== plane.flight) continue;
+    if (closed) {
+      if (p.stage !== 'zoneBox' && !isBoardingOrAboard(p)) rebook(state, p, s);
+    } else if (p.stage === 'waiting') {
       setStage(p, 'toZone', balance.walk.waitingToZone);
     }
   }
 
-  if (plane.phase === 'turnaround') {
-    plane.timer -= dt;
-    if (plane.timer <= 0) startBoarding(state);
-    return;
-  }
+  // People who got off walk out through the gate room to the arrivals exit.
+  for (const a of plane.arrivals) if (a.phase === 'exit') a.timer -= dt;
+  plane.arrivals = plane.arrivals.filter((a) => a.phase !== 'exit' || a.timer > 0);
 
-  if (plane.phase === 'flying') {
-    plane.timer -= dt;
-    if (plane.timer <= 0) land(state, s);
-    return;
+  switch (plane.phase) {
+    case 'taxiIn':
+      plane.timer -= dt;
+      if (plane.timer <= 0) setPhase(plane, 'unloading');
+      return;
+    case 'unloading':
+      unload(state, dt, s);
+      if (plane.arrivals.every((a) => a.phase === 'exit')) startBoarding(state);
+      return;
+    case 'boarding':
+      board(state, dt, s, watching, byId);
+      return;
+    case 'closing':
+      plane.timer -= dt;
+      if (plane.timer <= 0) setPhase(plane, 'taxiOut', balance.plane.taxiSeconds);
+      return;
+    case 'taxiOut':
+      plane.timer -= dt;
+      if (plane.timer <= 0) takeOff(state, s);
+      return;
+    case 'flying':
+      plane.timer -= dt;
+      if (plane.timer <= 0) comeBack(state, s);
+      return;
   }
+}
 
+function board(state: GameState, dt: number, s: Stats, watching: boolean, byId: Map<number, Passenger>): void {
+  const plane = state.plane;
   const g = balance.gate;
   const mine = state.passengers.filter((p) => p.flight === plane.flight);
   const inBox = (z: number) => mine.filter((p) => p.stage === 'zoneBox' && zoneOf(p, s) === z);
 
-  // Call zone 1 once everyone who has reached the waiting area is in their
-  // box. After that, call the next zone when the current zone's box is down
-  // to its last few people.
+  // Call zone 1 once every ticket holder is in their box. After that, call
+  // the next zone when the current zone's box is down to its last two.
   if (plane.zonesCalled < s.zones) {
     if (plane.zonesCalled === 0) {
       const m = state.manifests.find((x) => x.flight === plane.flight);
@@ -361,7 +407,7 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
         callZone(state, s, plane, mine);
         // The on-time clock starts when boarding really starts.
         plane.boardingStartedAt = state.time;
-        plane.scheduledDeparture = state.time + scheduleSeconds(s.planeRows * balance.plane.seatsPerRow);
+        plane.scheduledDeparture = state.time + scheduleSeconds(seatsFor(s));
       }
     } else if (inBox(plane.zonesCalled - 1).length <= g.nextZoneWhenBoxDownTo) {
       callZone(state, s, plane, mine);
@@ -400,15 +446,14 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
   }
   if (!scanning && state.gateLine.length > 0) {
     // A big crowd pushing at the desk slows the agent down. Smaller zones mean a smaller crowd.
-    const g = balance.gate;
     const crowd = Math.max(0, state.gateLine.length - g.crowdFree);
     setStage(byId.get(state.gateLine.shift()!)!, 'gateScan', g.scanSeconds * (1 + g.crowdPenalty * crowd));
   }
 
   // Doors close once everyone in the boarding groups is in their seat.
   if (plane.zonesCalled > 0) {
-    const group = state.passengers.filter((p) => p.flight === plane.flight && (p.stage === 'zoneBox' || isBoardingOrAboard(p)));
-    if (group.length > 0 && group.every((p) => p.stage === 'seated')) depart(state, watching);
+    const group = mine.filter((p) => p.stage === 'zoneBox' || isBoardingOrAboard(p));
+    if (group.length > 0 && group.every((p) => p.stage === 'seated')) closeDoors(state, watching);
   }
 }
 
@@ -420,7 +465,7 @@ function isBoardingOrAboard(p: Passenger): boolean {
 
 /** Move a latecomer to the next flight with a free seat. Their old seat flies empty. */
 function rebook(state: GameState, p: Passenger, s: Stats): void {
-  const seats = s.planeRows * balance.plane.seatsPerRow;
+  const seats = seatsFor(s);
   for (let f = p.flight + 1; ; f++) {
     const m = manifestFor(state, f, seats);
     if (m.unsold.length === 0) continue;
@@ -449,7 +494,7 @@ function jetwayStartIsClear(state: GameState): boolean {
 
 function startBoarding(state: GameState): void {
   const plane = state.plane;
-  plane.phase = 'boarding';
+  setPhase(plane, 'boarding');
   plane.zonesCalled = 0;
   plane.releaseTimer = 0;
   plane.atGateSince = state.time;
@@ -458,47 +503,115 @@ function startBoarding(state: GameState): void {
   state.stats.jamThisFlight = 0;
 }
 
-function depart(state: GameState, watching: boolean): void {
+/** Everyone's in: close the doors, note whether it's on time, and push back shortly. */
+function closeDoors(state: GameState, watching: boolean): void {
   const plane = state.plane;
   const onTime = state.time <= plane.scheduledDeparture;
   plane.onTimeBonus = onTime && watching;
-  plane.phase = 'flying';
-  plane.timer = balance.flight.flightSeconds * state.tweaks.flight;
+  setPhase(plane, 'closing', balance.plane.closeSeconds);
   const st = state.stats;
   st.lastOnTime = onTime;
   st.boardingTimes = [...st.boardingTimes, state.time - plane.boardingStartedAt].slice(-HISTORY);
   st.jamTimes = [...st.jamTimes, st.jamThisFlight].slice(-HISTORY);
 }
 
-/** The plane lands: pay the landing bonus, empty the cabin, get ready for the next flight. */
-function land(state: GameState, s: Stats): void {
+/** The plane reaches the runway and takes off. What it will pay is worked out now and paid when it comes back. */
+function takeOff(state: GameState, s: Stats): void {
   const plane = state.plane;
   const aboard = state.passengers.filter((p) => p.flight === plane.flight && p.stage === 'seated');
   // Each passenger pays by tier, plus a fee for the size of the plane.
   let pay = aboard.reduce((sum, p) => sum + balance.tiers[p.tier].landingValue, 0);
   pay += plane.seats.length * balance.flight.feePerSeat;
   if (plane.onTimeBonus) pay *= s.onTimeMult;
-  pay *= state.tweaks.income;
-  earn(state, pay, 'landing');
-  state.stats.lastPayout = pay;
-  state.flightsLanded += 1;
-  state.passengersServed += aboard.length;
+  plane.pendingPay = pay * state.tweaks.income;
+  plane.pendingPassengers = aboard.length;
 
-  // No unloading: they're simply done.
   state.passengers = state.passengers.filter((p) => p.flight !== plane.flight);
   state.manifests = state.manifests.filter((m) => m.flight > plane.flight);
   plane.flight += 1;
-  plane.seats = Array(s.planeRows * balance.plane.seatsPerRow).fill(null);
-  plane.phase = 'turnaround';
-  plane.timer = balance.gate.turnaroundSeconds;
+  plane.seats = Array(seatsFor(s)).fill(null);
+  setPhase(plane, 'flying', balance.flight.flightSeconds * state.tweaks.flight);
+}
+
+/** The plane comes back: the flight pays, and it taxis in with a new load of people getting off here. */
+function comeBack(state: GameState, s: Stats): void {
+  const plane = state.plane;
+  earn(state, plane.pendingPay, 'landing');
+  state.stats.lastPayout = plane.pendingPay;
+  state.flightsLanded += 1;
+  state.passengersServed += plane.pendingPassengers;
+  plane.pendingPay = 0;
+  plane.pendingPassengers = 0;
+
+  // Most seats come back full of people getting off at this airport.
+  plane.arrivals = [];
+  for (let seat = 0; seat < seatsFor(s); seat++) {
+    if (!chance(state, 0.9)) continue;
+    plane.arrivals.push({
+      id: state.nextId++,
+      seat,
+      tier: chance(state, s.greenShare) ? 1 : 0,
+      carryOn: chance(state, balance.checkin.bagChance * 0.6),
+      phase: 'seated',
+      pos: 0,
+      timer: 0,
+      duration: 0,
+    });
+  }
+  setPhase(plane, 'taxiIn', balance.plane.taxiSeconds);
+}
+
+/**
+ * Unloading: people get off front row first. Each stands up (and gets a bag
+ * down if they have one) once the person in front of them has moved, steps
+ * into the aisle when it's clear, and walks out along the jet bridge. Nobody
+ * passes anyone.
+ */
+function unload(state: GameState, dt: number, s: Stats): void {
+  const c = balance.cabin;
+  const order = [...state.plane.arrivals].sort((a, b) => a.seat - b.seat);
+  const inAisle = (a: Arrival) => a.phase === 'aisle';
+  for (let i = 0; i < order.length; i++) {
+    const a = order[i];
+    const before = order[i - 1];
+    const myPos = rowPosition(rowOf(a.seat));
+    if (a.phase === 'seated') {
+      if (!before || before.phase !== 'seated') {
+        const t = a.carryOn ? s.stowSeconds * c.unstowShare : c.standSeconds;
+        a.phase = 'standing';
+        a.timer = t;
+        a.duration = t;
+      }
+    } else if (a.phase === 'standing') {
+      a.timer -= dt;
+      const clear = !order.some((b) => b !== a && inAisle(b) && Math.abs(b.pos - myPos) < c.gapRows);
+      if (a.timer <= 0 && clear) {
+        a.phase = 'aisle';
+        a.pos = myPos;
+      }
+    } else if (a.phase === 'aisle') {
+      // Walk toward the door and up the jet bridge, behind whoever is ahead.
+      const ahead = order.filter((b) => inAisle(b) && b.pos < a.pos).reduce<Arrival | undefined>(
+        (best, b) => (!best || b.pos > best.pos ? b : best),
+        undefined,
+      );
+      let next = a.pos - s.walkRowsPerSecond * dt;
+      if (ahead) next = Math.max(next, ahead.pos + c.gapRows);
+      a.pos = Math.min(a.pos, next);
+      if (a.pos <= -c.jetwayRows) {
+        a.phase = 'exit';
+        a.timer = balance.walk.bridgeToExit;
+        a.duration = balance.walk.bridgeToExit;
+      }
+    }
+  }
 }
 
 /* ---------- 4. The jet bridge and cabin ---------- */
 
 /**
  * Everyone on the jet bridge and in the aisle. Nobody can pass anyone:
- * a passenger stowing a bag, waiting for a neighbor or sitting down blocks
- * everyone behind them.
+ * a passenger stowing a bag or sitting down blocks everyone behind them.
  */
 function moveThroughCabin(state: GameState, dt: number, s: Stats): void {
   const gap = balance.cabin.gapRows;
@@ -541,16 +654,12 @@ function reachRow(state: GameState, p: Passenger, s: Stats): void {
   else afterStowing(state, p);
 }
 
-/** A window passenger whose aisle neighbor already sat down has to wait for them to stand up. */
-function afterStowing(state: GameState, p: Passenger): void {
-  const blocked = isWindow(p.seat) && state.plane.seats[neighborOf(p.seat)] != null;
-  if (blocked) setCabinPhase(p, 'shuffle', balance.cabin.shuffleSeconds);
-  else setCabinPhase(p, 'sitting', balance.cabin.sitSeconds);
+function afterStowing(_state: GameState, p: Passenger): void {
+  setCabinPhase(p, 'sitting', balance.cabin.sitSeconds);
 }
 
 function nextCabinStep(state: GameState, p: Passenger): void {
   if (p.cabinPhase === 'stowing') afterStowing(state, p);
-  else if (p.cabinPhase === 'shuffle') setCabinPhase(p, 'sitting', balance.cabin.sitSeconds);
   else {
     setStage(p, 'seated');
     state.plane.seats[p.seat] = p.id;
@@ -564,7 +673,7 @@ function nextCabinStep(state: GameState, p: Passenger): void {
  * seats (only the dev panel can) sends their ticket holders home.
  */
 export function syncPlaneSize(state: GameState, s: Stats): void {
-  const seats = s.planeRows * balance.plane.seatsPerRow;
+  const seats = seatsFor(s);
   const plane = state.plane;
   const old = plane.seats.length;
   if (seats === old) return;
@@ -572,7 +681,7 @@ export function syncPlaneSize(state: GameState, s: Stats): void {
   if (seats > old) {
     for (let i = old; i < seats; i++) plane.seats.push(null);
     for (const m of state.manifests) {
-      if (m.flight === plane.flight && plane.phase === 'flying') continue; // already in the air
+      if (m.flight === plane.flight && (plane.phase === 'closing' || plane.phase === 'taxiOut')) continue; // doors shut
       for (let i = m.size; i < seats; i++) m.unsold.push(i);
       m.size = seats;
     }
@@ -583,9 +692,10 @@ export function syncPlaneSize(state: GameState, s: Stats): void {
   state.passengers = state.passengers.filter((p) => !gone.has(p.id));
   state.checkinQueue = state.checkinQueue.filter((id) => !gone.has(id));
   state.securityQueue = state.securityQueue.filter((id) => !gone.has(id));
-  state.waitingQueue = state.waitingQueue.filter((id) => !gone.has(id));
+  state.fastQueue = state.fastQueue.filter((id) => !gone.has(id));
   state.gateLine = state.gateLine.filter((id) => !gone.has(id));
   plane.seats = plane.seats.slice(0, seats);
+  plane.arrivals = plane.arrivals.filter((a) => a.seat < seats);
   for (const m of state.manifests) {
     m.size = Math.min(m.size, seats);
     m.unsold = m.unsold.filter((i) => i < seats);

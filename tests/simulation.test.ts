@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balance } from '../src/data/balance.ts';
 import { upgrades } from '../src/data/upgrades.ts';
-import { advance, rowOf, zoneOf } from '../src/game/simulation.ts';
+import { advance, isHeld, rowOf, seatsFor, zoneOf } from '../src/game/simulation.ts';
 import { buy, canBuy, isUnlocked, setLevel } from '../src/game/shop.ts';
 import { newGame, type GameState, type Passenger } from '../src/game/state.ts';
 import { computeStats, upgradeCost } from '../src/game/stats.ts';
@@ -42,13 +42,14 @@ function boardingTime(levels: Record<string, number>, minutes = 30): number {
 
 test('flights board, fly, land and pay', () => {
   const s = newGame(1);
+  const seats = seatsFor(computeStats(s));
   play(s, 600);
   assert.ok(s.flightsLanded >= 5, `only ${s.flightsLanded} flights landed in 10 minutes`);
   assert.ok(s.cash > 0);
   assert.ok(s.stats.earnedLanding > 0 && s.stats.earnedBags > 0 && s.stats.earnedWaiting > 0);
   // Planes fly full unless someone missed the boarding groups and was moved to a later plane.
-  assert.ok(s.passengersServed <= s.flightsLanded * 12);
-  assert.ok(s.passengersServed >= s.flightsLanded * 12 * 0.8, `${s.passengersServed} served on ${s.flightsLanded} flights`);
+  assert.ok(s.passengersServed <= s.flightsLanded * seats);
+  assert.ok(s.passengersServed >= s.flightsLanded * seats * 0.8, `${s.passengersServed} served on ${s.flightsLanded} flights`);
   assert.equal(s.passengers.filter((p) => p.flight < s.plane.flight).length, 0, 'someone was left behind on an old flight');
 });
 
@@ -62,7 +63,7 @@ test('the same seed plays out exactly the same', () => {
 
 test('nobody passes anyone on the jet bridge or in the aisle', () => {
   const s = newGame(2);
-  setLevel(s, 'planeRows', 5);
+  setLevel(s, 'planeRows', 4);
   play(s, 900, (st) => {
     const cabin = st.passengers.filter((p) => p.stage === 'cabin').sort((x, y) => y.pos - x.pos);
     for (let i = 1; i < cabin.length; i++) {
@@ -86,42 +87,74 @@ test('a passenger keeps one color for the whole trip', () => {
   assert.ok(greens > 0, 'tier upgrade should bring in some green passengers');
 });
 
-test('boarding-pass holders skip check-in and fast-pass holders skip the scanner line', () => {
-  const s = newGame(4);
-  setLevel(s, 'boardingPass', 10);
-  setLevel(s, 'fastPass', 10);
-  let passHolders = 0;
-  let fastPasses = 0;
-  play(s, 900, (st) => {
-    const byId = new Map(st.passengers.map((p) => [p.id, p]));
-    for (const id of st.checkinQueue) assert.ok(!byId.get(id)!.boardingPass, 'boarding-pass holder in check-in line');
-    for (const p of st.passengers) {
-      if (p.stage === 'checkin') assert.ok(!p.boardingPass, 'boarding-pass holder at a booth');
-      if (p.stage === 'scanning') assert.ok(!p.fastPass, 'fast-pass holder in the scanner');
-      if (p.stage === 'bypass') fastPasses++;
-      if (p.boardingPass) passHolders++;
-    }
-    for (const id of st.securityQueue) assert.ok(!byId.get(id)!.fastPass, 'fast-pass holder in the scanner line');
-  });
-  assert.ok(passHolders > 0 && fastPasses > 0);
+test('boarding-pass holders skip check-in and fast-pass holders use the fast lane once it is built', () => {
+  const run = (fastLane: number) => {
+    const s = newGame(4);
+    setLevel(s, 'boardingPass', 10);
+    setLevel(s, 'fastPass', 10);
+    setLevel(s, 'fastLane', fastLane);
+    let passHolders = 0;
+    let inFastLane = 0;
+    play(s, 900, (st) => {
+      const byId = new Map(st.passengers.map((p) => [p.id, p]));
+      for (const id of st.checkinQueue) assert.ok(!byId.get(id)!.boardingPass, 'boarding-pass holder in check-in line');
+      for (const id of st.fastQueue) assert.ok(byId.get(id)!.fastPass, 'someone without a fast pass in the fast lane');
+      for (const p of st.passengers) {
+        if (p.stage === 'checkin') assert.ok(!p.boardingPass, 'boarding-pass holder at a kiosk');
+        if (p.stage === 'scanning' && p.booth === 1) assert.ok(p.fastPass, 'fast lane scanner took someone without a pass');
+        if (p.boardingPass) passHolders++;
+      }
+      inFastLane += st.fastQueue.length + st.passengers.filter((p) => p.stage === 'scanning' && p.booth === 1).length;
+    });
+    return { passHolders, inFastLane };
+  };
+  const without = run(0);
+  const withLane = run(1);
+  assert.ok(without.passHolders > 0);
+  assert.equal(without.inFastLane, 0, 'nobody uses a fast lane that is not built');
+  assert.ok(withLane.inFastLane > 0, 'fast-pass holders should use the fast lane once it is built');
 });
 
-test('the waiting area never holds more people than its room limit', () => {
+test('the waiting area never holds more than its room, and a full room backs up security', () => {
   const s = newGame(5);
-  setLevel(s, 'planeRows', 5);
-  const room = computeStats(s).waitingRoom;
-  let sawOverflow = false;
+  setLevel(s, 'planeRows', 4);
+  setLevel(s, 'arrivals', 40);
+  setLevel(s, 'scanner', 30);
+  setLevel(s, 'boardingPass', 10);
+  const stats = computeStats(s);
+  let heldAtScanner = 0;
   play(s, 900, (st) => {
-    const inside = st.passengers.filter((p) => p.stage === 'waiting').length;
-    assert.ok(inside <= room, `${inside} inside a room for ${room}`);
-    if (st.passengers.some((p) => p.stage === 'outsideWaiting')) sawOverflow = true;
+    const inside = st.passengers.filter((p) => p.stage === 'waiting' || p.stage === 'toWaiting').length;
+    assert.ok(inside <= stats.waitingRoom, `${inside} inside a room for ${stats.waitingRoom}`);
+    const line = st.securityQueue.length + st.passengers.filter((p) => p.stage === 'toSecurity').length;
+    assert.ok(line <= stats.securityPlaces, `${line} in a security line that holds ${stats.securityPlaces}`);
+    // Nobody stands anywhere outside a line or a room.
+    for (const p of st.passengers) assert.ok(!['outsideWaiting', 'bypass'].includes(p.stage as string));
+    if (st.passengers.some((p) => p.stage === 'scanning' && isHeld(p))) heldAtScanner++;
   });
-  assert.ok(sawOverflow, 'a 32-seat plane should fill the starter waiting area');
+  assert.ok(heldAtScanner > 0, 'a busy airport should fill the waiting area and hold people at the scanner');
+});
+
+test('the plane unloads before anyone boards, and boarding waits for the boxes', () => {
+  const s = newGame(13);
+  setLevel(s, 'planeRows', 2);
+  let sawUnloading = 0;
+  play(s, 900, (st) => {
+    if (st.plane.phase === 'unloading') {
+      sawUnloading++;
+      const boarding = st.passengers.filter((p) => p.flight === st.plane.flight && ['gateLine', 'gateScan', 'cabin', 'seated'].includes(p.stage));
+      assert.equal(boarding.length, 0, 'someone boarded while the plane was still unloading');
+    }
+    if (st.plane.phase === 'boarding') {
+      assert.ok(st.plane.arrivals.every((a) => a.phase === 'exit'), 'boarding started before everyone got off');
+    }
+  });
+  assert.ok(sawUnloading > 0);
 });
 
 test('zones are called in order, back of the plane first', () => {
   const s = newGame(6);
-  setLevel(s, 'planeRows', 5);
+  setLevel(s, 'planeRows', 4);
   setLevel(s, 'zones', 1);
   const stats = computeStats(s);
   let lastCalled = 0;
@@ -141,13 +174,13 @@ test('zones are called in order, back of the plane first', () => {
     }
   });
   // Zone 0 is the back rows.
-  const back: Passenger = { ...s.passengers[0], seat: (stats.planeRows - 1) * 4 };
+  const back: Passenger = { ...s.passengers[0], seat: (stats.planeRows - 1) * balance.plane.seatsPerRow };
   assert.equal(zoneOf(back, stats), 0);
 });
 
 test('every zone box is filled before zone 1 is called, and boxes empty one at a time', () => {
   const s = newGame(12);
-  setLevel(s, 'planeRows', 5);
+  setLevel(s, 'planeRows', 4);
   setLevel(s, 'zones', 1);
   const stats = computeStats(s);
   let called = 0;
@@ -158,7 +191,7 @@ test('every zone box is filled before zone 1 is called, and boxes empty one at a
       // When zone 1 is called, zone 2's people are already standing in their box.
       const zone2 = mine.filter((p) => zoneOf(p, stats) === 1);
       const boxed = zone2.filter((p) => ['zoneBox', 'toZone'].includes(p.stage));
-      const reachedWaiting = zone2.filter((p) => ['waiting', 'outsideWaiting', 'toZone', 'zoneBox'].includes(p.stage));
+      const reachedWaiting = zone2.filter((p) => ['waiting', 'toZone', 'zoneBox'].includes(p.stage));
       assert.equal(boxed.length, reachedWaiting.length, 'someone in zone 2 was still milling in the waiting area');
       if (boxed.length > 0) checked++;
     }
@@ -173,7 +206,7 @@ test('every zone box is filled before zone 1 is called, and boxes empty one at a
 
 test('back to front: each passenger heads for a row in front of the one ahead, within a sweep', () => {
   const s = newGame(8);
-  setLevel(s, 'planeRows', 5);
+  setLevel(s, 'planeRows', 4);
   setLevel(s, 'zones', 1);
   setLevel(s, 'backToFront', 1);
   const stats = computeStats(s);
@@ -193,9 +226,9 @@ test('back to front: each passenger heads for a row in front of the one ahead, w
 });
 
 test('every upgrade on the path to the hump makes boarding faster, never slower', () => {
-  // The order a player can buy them in: zones need stowing speed 8, and
+  // The order a player can buy them in: the third zone needs a 6-row plane, and
   // back to front needs zones. Level 20 of stowing speed is the hump.
-  const base = { planeRows: 5, checkinBooth: 2, scanner: 30, boardingPass: 20, arrivals: 30, stowSpeed: 8 };
+  const base = { planeRows: 4, scanner: 30, boardingPass: 20, arrivals: 30, stowSpeed: 8, waitingRoom: 10 };
   const path = [
     base,
     { ...base, zones: 1 },
@@ -219,22 +252,27 @@ test('adding seats makes the jam worse, as the plan intends', () => {
     advance(s, 1800);
     return average(s.stats.jamTimes.slice(-10));
   };
-  assert.ok(jam(5) > jam(0) * 2);
+  assert.ok(jam(4) > jam(0) * 2);
 });
 
 test('buying takes the cost, respects the max level and the requirements', () => {
   const s = newGame(10);
-  assert.equal(buy(s, 'bagFee'), false, 'bought with no cash');
+  assert.equal(buy(s, 'scanner'), false, 'bought with no cash');
   s.cash = 1e15;
   assert.equal(canBuy(s, 'backToFront').ok, false, 'back to front needs zones first');
-  const def = upgrades.find((u) => u.id === 'bagFee')!;
+  assert.equal(canBuy(s, 'bagFee').ok, false, 'bag fee needs the scanner and walking speed first');
+  const def = upgrades.find((u) => u.id === 'scanner')!;
   const cost = upgradeCost(def, 0);
-  assert.ok(buy(s, 'bagFee'));
+  assert.ok(buy(s, 'scanner'));
   assert.equal(s.cash, 1e15 - cost);
-  for (let i = 0; i < 50; i++) buy(s, 'bagFee');
-  assert.equal(s.levels.bagFee, def.maxLevel);
-  assert.equal(canBuy(s, 'zones').ok, false, 'zones need stowing speed first');
-  for (let i = 0; i < 8; i++) assert.ok(buy(s, 'stowSpeed'));
+  assert.ok(buy(s, 'walkSpeed'));
+  assert.ok(buy(s, 'bagFee'));
+  assert.ok(buy(s, 'stowSpeed'));
+  assert.ok(buy(s, 'arrivals'));
+  assert.ok(buy(s, 'boardingPass'));
+  const stretch = upgrades.find((u) => u.id === 'planeRows')!;
+  for (let i = 0; i < 10; i++) buy(s, 'planeRows');
+  assert.equal(s.levels.planeRows, stretch.maxLevel);
   assert.ok(buy(s, 'zones'));
   assert.ok(buy(s, 'backToFront'));
 });
@@ -245,8 +283,10 @@ test('only a few upgrades are open at the start, and buying opens more', () => {
   const open = () => upgrades.filter((u) => isUnlocked(s, u)).map((u) => u.id);
   const start = open();
   assert.ok(start.length >= 2 && start.length <= 4, `start with a few open, got ${start.join(', ')}`);
-  for (let i = 0; i < 3; i++) buy(s, 'bagFee');
-  assert.ok(open().includes('arrivals'), 'three bag fee levels open the website');
+  assert.ok(!start.includes('bagFee'));
+  buy(s, 'scanner');
+  buy(s, 'walkSpeed');
+  assert.ok(open().includes('bagFee'), 'the scanner and walking speed open the bag fee');
   // Every upgrade can be reached by buying from what's open.
   for (let round = 0; round < 200; round++) for (const id of open()) buy(s, id);
   assert.equal(open().length, upgrades.length, 'every upgrade can eventually be unlocked');
@@ -254,14 +294,16 @@ test('only a few upgrades are open at the start, and buying opens more', () => {
 
 test('changing the plane size mid-run keeps seats and tickets consistent', () => {
   const s = newGame(11);
+  const per = balance.plane.seatsPerRow;
   play(s, 120);
-  setLevel(s, 'planeRows', 5);
+  setLevel(s, 'planeRows', 4);
   play(s, 300);
-  assert.equal(s.plane.seats.length, 32);
+  assert.equal(s.plane.seats.length, 6 * per);
   setLevel(s, 'planeRows', 0);
   play(s, 300, (st) => {
-    assert.equal(st.plane.seats.length, 12);
-    for (const p of st.passengers) assert.ok(p.seat < 12 && rowOf(p.seat) < 3);
+    assert.equal(st.plane.seats.length, 2 * per);
+    for (const p of st.passengers) assert.ok(p.seat < 2 * per && rowOf(p.seat) < 2);
+    for (const a of st.plane.arrivals) assert.ok(a.seat < 2 * per);
   });
   assert.ok(s.flightsLanded > 3);
 });

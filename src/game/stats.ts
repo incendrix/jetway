@@ -36,8 +36,11 @@ export function computeStats(state: GameState, levelsOverride?: Record<string, n
   s.greenShare = clamp(s.greenShare, 0, 1);
   s.fastPassOneIn = Math.max(2, s.fastPassOneIn);
   s.checkinBooths = Math.max(1, Math.round(s.checkinBooths));
-  s.planeRows = Math.max(1, Math.round(s.planeRows));
+  s.planeRows = clamp(Math.round(s.planeRows), 1, balance.plane.maxRows);
   s.zones = clamp(Math.round(s.zones), 1, s.planeRows);
+  s.fastLane = s.fastLane >= 1 ? 1 : 0;
+  s.securityPlaces = Math.max(4, Math.round(s.securityPlaces));
+  s.waitingRoom = Math.max(1, Math.round(s.waitingRoom));
   return s;
 }
 

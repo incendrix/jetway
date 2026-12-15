@@ -9,16 +9,25 @@
  * A passenger's trip, one stage at a time:
  *
  *   toCheckin ─▶ checkinQueue ─▶ checkin ─┐        (boarding-pass holders skip
- *        └──────────── (boarding pass) ───┴▶ toSecurity    the queue and booth)
+ *        └──────────── (boarding pass) ───┴▶ toSecurity    the line and kiosk)
  *   toSecurity ─▶ securityQueue ─▶ scanning ─┐
- *        └──── (fast pass) ─▶ bypass ────────┴▶ toWaiting ─▶ waiting
- *                                     (room full: outsideWaiting until there's space)
- *   waiting ─(their flight is at the gate)▶ toZone ─▶ zoneBox
+ *        └── (fast pass + fast lane) ─▶ fastQueue ─▶ scanning (fast scanner)
+ *   scanning ─(room in the waiting area)▶ toWaiting ─▶ waiting
+ *   waiting ─(their flight is next)▶ toZone ─▶ zoneBox
  *   zoneBox ─(zone called, one at a time)▶ toGate ─▶ gateLine ─▶ gateScan ─▶ cabin ─▶ seated
  *
- * Inside the cabin a passenger walks, stows a bag, waits for a neighbor to
- * stand up, then sits and buckles. While they do any of that they block the
- * aisle, and nobody can pass them. That is the jam.
+ * Nobody ever waits outside a room. If the waiting area is full, the
+ * scanner holds the person it just scanned, so the security line backs up.
+ * If the security line is full, the kiosk holds its person, so the check-in
+ * line backs up. If that's full too, nobody new walks in.
+ *
+ * Inside the cabin a passenger walks, stows a bag, then sits and buckles.
+ * While they do that they block the aisle, and nobody can pass them. That
+ * is the jam.
+ *
+ * The plane has its own trip (see Plane below): it taxis in, its arriving
+ * passengers walk off, the next flight boards, it pushes back, flies, and
+ * comes back.
  */
 import { balance, baseStats } from '../data/balance.ts';
 import { upgrades } from '../data/upgrades.ts';
@@ -30,11 +39,10 @@ export type Stage =
   | 'checkin'
   | 'toSecurity'
   | 'securityQueue'
+  | 'fastQueue'
   | 'scanning'
-  | 'bypass'
   | 'toWaiting'
   | 'waiting'
-  | 'outsideWaiting'
   | 'toZone'
   | 'zoneBox'
   | 'toGate'
@@ -44,19 +52,19 @@ export type Stage =
   | 'seated';
 
 /** What a passenger in the cabin is doing right now. */
-export type CabinPhase = 'walking' | 'stowing' | 'shuffle' | 'sitting';
+export type CabinPhase = 'walking' | 'stowing' | 'sitting';
 
 export interface Passenger {
   id: number;
   /** Which flight they hold a ticket for. */
   flight: number;
-  /** Seat number: row × 4 + column. Columns are 0 window, 1 aisle | 2 aisle, 3 window. */
+  /** Seat number: row × 2 + side. Row 0 is nearest the door; side 0 is right of the aisle, 1 left. */
   seat: number;
   /** 0 is grey, 1 is green. Set once when they walk in and never changes. */
   tier: number;
   /** Checked in online, so they skip the booths (and keep any bag). */
   boardingPass: boolean;
-  /** A tag: they use the bypass lane at security. */
+  /** A tag (a ring around the dot): they use the fast lane at security once it's open. */
   fastPass: boolean;
   /** Carrying a bag onto the plane, which they'll need to stow. */
   carryOn: boolean;
@@ -65,7 +73,7 @@ export interface Passenger {
   timer: number;
   /** How long the current timed stage lasts in total, so drawing can show progress. */
   duration: number;
-  /** Which booth they're at, while stage is 'checkin'. */
+  /** Which kiosk they're at while stage is 'checkin', or which scanner (0 main, 1 fast) while 'scanning'. */
   booth: number;
   /** Position along the jet bridge and aisle, in rows. Negative is the jet bridge, 0 is the plane door. */
   pos: number;
@@ -85,13 +93,44 @@ export interface Manifest {
   size: number;
 }
 
-export interface Plane {
-  /** At the gate being cleaned, boarding, or in the air. */
-  phase: 'turnaround' | 'boarding' | 'flying';
-  /** The flight number boarding now, or in the air. */
-  flight: number;
-  /** Seconds left in turnaround or in the air. */
+/**
+ * The plane's trip, round and round:
+ *
+ *   taxiIn ─▶ unloading ─▶ boarding ─▶ closing ─▶ taxiOut ─▶ flying ─▶ taxiIn ...
+ *
+ * While it unloads, the next flight's passengers fill their zone boxes.
+ * It pays when it comes back from the flight.
+ */
+export type PlanePhase = 'taxiIn' | 'unloading' | 'boarding' | 'closing' | 'taxiOut' | 'flying';
+
+/** Someone getting off the plane at this airport. They only walk out to the exit. */
+export interface Arrival {
+  id: number;
+  seat: number;
+  tier: number;
+  carryOn: boolean;
+  /** seated ─▶ standing (getting a bag down) ─▶ aisle ─▶ exit (walking out of the gate room). */
+  phase: 'seated' | 'standing' | 'aisle' | 'exit';
+  /** Position in the aisle and jet bridge, in rows, like a boarding passenger's. */
+  pos: number;
   timer: number;
+  duration: number;
+}
+
+export interface Plane {
+  phase: PlanePhase;
+  /** The flight number boarding next or now. While flying, the one after the plane that just left. */
+  flight: number;
+  /** Seconds left in a timed phase (taxiing, closing, flying). */
+  timer: number;
+  /** Seconds that phase lasts, so drawing can show how far the taxi has got. */
+  duration: number;
+  /** Passengers getting off at this airport. */
+  arrivals: Arrival[];
+  /** What the flight in the air will pay when it comes back. */
+  pendingPay: number;
+  /** Passengers aboard the flight in the air. */
+  pendingPassengers: number;
   /** How many zones have been called so far this boarding. */
   zonesCalled: number;
   /** Seconds until the gate agent lets the next person out of a zone box. */
@@ -143,7 +182,7 @@ export interface Tweaks {
 
 export interface GameState {
   /** Bumped whenever the shape of this data changes, so old saves can be handled. */
-  version: 4;
+  version: 5;
   /** Seed for the game's own random numbers (see rng.ts). */
   rng: number;
   /** Total game seconds played. */
@@ -161,8 +200,8 @@ export interface GameState {
   /** Passenger ids, front of the line first. */
   checkinQueue: number[];
   securityQueue: number[];
-  /** People waiting outside a full waiting area, first to arrive first. */
-  waitingQueue: number[];
+  /** The fast lane at security, front first. */
+  fastQueue: number[];
   gateLine: number[];
   /** The next free place-in-line number for "back to front" (see simulation.ts). */
   nextLineRank: number;
@@ -179,7 +218,7 @@ export function newGame(seed = newSeed()): GameState {
   const levels: Record<string, number> = {};
   for (const u of upgrades) levels[u.id] = 0;
   return {
-    version: 4,
+    version: 5,
     rng: seed,
     time: 0,
     cash: 0,
@@ -187,18 +226,33 @@ export function newGame(seed = newSeed()): GameState {
     passengersServed: 0,
     levels,
     passengers: [],
-    nextId: 1,
+    nextId: 5,
     arriveTimer: 0,
     manifests: [],
     checkinQueue: [],
     securityQueue: [],
-    waitingQueue: [],
+    fastQueue: [],
     gateLine: [],
     nextLineRank: 0,
     plane: {
-      phase: 'turnaround',
+      // The game opens with the first plane taxiing in, full of people getting off.
+      phase: 'taxiIn',
       flight: 1,
-      timer: balance.gate.turnaroundSeconds,
+      timer: balance.plane.taxiSeconds,
+      duration: balance.plane.taxiSeconds,
+      // Four people get off the first plane; ids 1 to 4 are theirs.
+      arrivals: [0, 1, 2, 3].map((seat) => ({
+        id: seat + 1,
+        seat,
+        tier: 0,
+        carryOn: seat % 2 === 0,
+        phase: 'seated' as const,
+        pos: 0,
+        timer: 0,
+        duration: 0,
+      })),
+      pendingPay: 0,
+      pendingPassengers: 0,
       zonesCalled: 0,
       releaseTimer: 0,
       seats: Array(baseStats.planeRows * balance.plane.seatsPerRow).fill(null),
@@ -226,7 +280,7 @@ export function newGame(seed = newSeed()): GameState {
 
 /* ---------- Saving and loading ---------- */
 
-const SAVE_KEY = 'jetway-save-v4';
+const SAVE_KEY = 'jetway-save-v5';
 
 /** Save to the browser's own storage (localStorage), on this device only. */
 export function saveGame(state: GameState): void {
@@ -243,8 +297,8 @@ export function loadGame(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return newGame();
     const data = JSON.parse(raw) as GameState;
-    // Version 4 added zone boxes at the gate, so older saves start over.
-    if (data.version !== 4) return newGame();
+    // Version 5 is the version 3 layout (unloading, taxiing, rows of 2), so older saves start over.
+    if (data.version !== 5) return newGame();
     // Upgrades added since this save start at level 0.
     for (const u of upgrades) data.levels[u.id] ??= 0;
     return data;
@@ -259,6 +313,7 @@ export function deleteSave(): void {
     localStorage.removeItem('jetway-save-v1'); // older saves
     localStorage.removeItem('jetway-save-v2');
     localStorage.removeItem('jetway-save-v3');
+    localStorage.removeItem('jetway-save-v4');
   } catch {
     // Nothing saved, or storage is switched off. Either way, nothing to delete.
   }

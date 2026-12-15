@@ -4,7 +4,7 @@ An original idle game about running airports. Passengers book online, check in, 
 
 It's built as a web game first, so it plays in any browser, and will later be wrapped into an iPhone app with Capacitor.
 
-**Status:** first playtest build. One airport, one gate, a 12-seat plane you can grow to 32 seats, the whole passenger trip from the entrance to their seat, aisle jams, and 13 upgrades. The look is a plain placeholder while the real one is designed.
+**Status:** first playtest build, on layout version 3. One airport, one gate, a 4-seat plane you can stretch to 12 seats, the whole passenger trip from the side entrance to their seat, a plane that unloads before it boards, aisle jams, and 17 upgrades. The look is a plain placeholder while the real one is designed.
 
 ## How the pieces fit
 

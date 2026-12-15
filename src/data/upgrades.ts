@@ -10,9 +10,12 @@
  *
  * Cost of the next level = cost.base × cost.growth ^ (levels owned).
  * A growth of 1.45 means each level costs 45% more than the last, which is
- * the classic idle-game curve: cheap at first, slower later. With these
- * numbers the simulator buys about 22 upgrades in the first 20 minutes and
- * about 44 in the first hour, then slows down.
+ * the classic idle-game curve: cheap at first, slower later. The order and
+ * prices follow Cory's first-hour board (first-hour/board-cory-v3): faster
+ * scanner and walking speed in minutes 2 to 5, bag fee and stowing by 10,
+ * feed rate and boarding pass by 15, the first stretch, a bigger waiting
+ * room and green passengers by 20, the fast lane, fast pass chance and the
+ * on-time bonus by 30. The simulator buys roughly 16 to 20 in the first hour.
  *
  * A "hump" is a bigger, one-time jump when a track reaches a set level,
  * the "getting over the hump" moment from the plan.
@@ -20,7 +23,7 @@
  * Steps are deliberately small (often 1% or 2% a level) and there are many
  * levels, so progress is a steady trickle rather than big jumps.
  *
- * UNLOCKS: only three upgrades are open at the start. The rest list what
+ * UNLOCKS: only two upgrades are open at the start. The rest list what
  * they need in `requires` (every entry must be met), so buying upgrades
  * opens new ones, a few at a time, area by area.
  */
@@ -75,24 +78,24 @@ export const upgrades: UpgradeDef[] = [
   {
     id: 'arrivals',
     area: 'website',
-    name: 'More travellers',
-    description: 'Better ads on the booking site: travellers walk in a little more often.',
-    maxLevel: 30,
-    cost: { base: 23, growth: 1.45 },
+    name: 'Pip feed rate',
+    description: 'Travellers walk in 3% more often. More people means more money, and longer lines.',
+    maxLevel: 40,
+    cost: { base: 85, growth: 2 },
     effects: [{ stat: 'arrivalSeconds', op: 'mul', amount: 0.97 }],
     unit: 'perMinute',
-    requires: [{ id: 'bagFee', level: 3 }],
+    requires: [{ id: 'stowSpeed', level: 1 }],
   },
   {
     id: 'boardingPass',
     area: 'website',
     name: 'Boarding pass in hand',
-    description: 'One more traveller in a hundred checks in online and walks straight past the booths. They bring their bags on board, though.',
-    maxLevel: 50,
-    cost: { base: 32, growth: 1.45 },
-    effects: [{ stat: 'passShare', op: 'add', amount: 0.01 }],
+    description: 'Two more travellers in a hundred check in online. They skip the kiosk and walk the roped lane by the wall.',
+    maxLevel: 40,
+    cost: { base: 95, growth: 2 },
+    effects: [{ stat: 'passShare', op: 'add', amount: 0.02 }],
     unit: 'percent',
-    requires: [{ id: 'arrivals', level: 3 }],
+    requires: [{ id: 'stowSpeed', level: 1 }],
   },
 
   /* ---------- Check-in ---------- */
@@ -100,22 +103,23 @@ export const upgrades: UpgradeDef[] = [
     id: 'bagFee',
     area: 'checkin',
     name: 'Bag fee',
-    description: 'Each bag checked at a booth pays 10 cents more.',
-    maxLevel: 30,
-    cost: { base: 10, growth: 1.45 },
+    description: 'Each bag checked at the kiosk pays 10 cents more. Checked bags vanish onto the belt.',
+    maxLevel: 40,
+    cost: { base: 55, growth: 2 },
     effects: [{ stat: 'bagFee', op: 'add', amount: 0.1 }],
     unit: 'money',
+    requires: [{ id: 'scanner', level: 1 }, { id: 'walkSpeed', level: 1 }],
   },
   {
     id: 'checkinBooth',
     area: 'checkin',
-    name: 'Another check-in booth',
-    description: 'Open another booth so the check-in line moves faster.',
+    name: 'Another check-in kiosk',
+    description: 'Opens one of the two locked kiosks, so the check-in line moves faster.',
     maxLevel: 2,
-    cost: { base: 325, growth: 4 },
+    cost: { base: 700, growth: 4 },
     effects: [{ stat: 'checkinBooths', op: 'add', amount: 1 }],
     unit: 'count',
-    requires: [{ id: 'bagFee', level: 8 }],
+    requires: [{ id: 'fastLane', level: 1 }, { id: 'arrivals', level: 3 }],
   },
 
   /* ---------- Security ---------- */
@@ -123,44 +127,66 @@ export const upgrades: UpgradeDef[] = [
     id: 'scanner',
     area: 'security',
     name: 'Faster scanner',
-    description: 'The security scanner takes 3% less time per passenger.',
-    maxLevel: 30,
-    cost: { base: 13, growth: 1.45 },
+    description: 'The security scanner works 3% faster.',
+    maxLevel: 40,
+    cost: { base: 20, growth: 2 },
     effects: [{ stat: 'scanSeconds', op: 'mul', amount: 0.97 }],
     unit: 'seconds',
+  },
+  {
+    id: 'fastLane',
+    area: 'security',
+    name: 'Fast lane at security',
+    description: 'Opens the fast lane with its own quicker scanner. Fast pass holders (the ringed dots) use it.',
+    maxLevel: 1,
+    cost: { base: 130, growth: 1 },
+    effects: [{ stat: 'fastLane', op: 'add', amount: 1 }],
+    unit: 'unlock',
+    requires: [{ id: 'planeRows', level: 1 }],
   },
   {
     id: 'fastPass',
     area: 'security',
     name: 'Fast pass chance',
-    description: 'A few more passengers carry a fast pass and use the bypass lane at security.',
+    description: 'Fast passes turn up a little more often.',
     maxLevel: 30,
-    cost: { base: 39, growth: 1.45 },
+    cost: { base: 120, growth: 2 },
     effects: [{ stat: 'fastPassOneIn', op: 'add', amount: -0.5 }],
     unit: 'oneIn',
-    requires: [{ id: 'scanner', level: 5 }],
+    requires: [{ id: 'fastLane', level: 1 }],
+  },
+  {
+    id: 'securityLine',
+    area: 'security',
+    name: 'Longer security line',
+    description: 'Lengthens the ropes so the security line holds 12 more people before it backs up into check-in.',
+    maxLevel: 4,
+    cost: { base: 500, growth: 2.2 },
+    effects: [{ stat: 'securityPlaces', op: 'add', amount: 12 }],
+    unit: 'count',
+    requires: [{ id: 'fastLane', level: 1 }, { id: 'scanner', level: 8 }],
   },
 
   /* ---------- Waiting area ---------- */
   {
     id: 'waitingRoom',
     area: 'waiting',
-    name: 'Waiting room space',
-    description: 'Room for one more person in the waiting area. Anyone outside spends nothing.',
-    maxLevel: 24,
-    cost: { base: 26, growth: 1.45 },
-    effects: [{ stat: 'waitingRoom', op: 'add', amount: 1 }],
+    name: 'Bigger waiting room',
+    description: 'Room for 2 more people. When it’s full, the scanner has to hold people and the security line backs up.',
+    maxLevel: 30,
+    cost: { base: 90, growth: 2 },
+    effects: [{ stat: 'waitingRoom', op: 'add', amount: 2 }],
     unit: 'count',
-    requires: [{ id: 'scanner', level: 3 }],
+    requires: [{ id: 'boardingPass', level: 1 }],
   },
   {
     id: 'foodStall',
     area: 'waiting',
-    name: 'Food stall',
-    description: 'Everyone in the waiting area spends 4% more.',
+    name: 'Café menu',
+    description: 'People waiting spend 5% more at the café (the soft glow around them).',
     maxLevel: 40,
-    cost: { base: 32, growth: 1.45 },
-    effects: [{ stat: 'waitingIncomeMult', op: 'mul', amount: 1.04 }],
+    cost: { base: 200, growth: 2 },
+    effects: [{ stat: 'waitingIncomeMult', op: 'mul', amount: 1.05 }],
     unit: 'mult',
     requires: [{ id: 'waitingRoom', level: 2 }],
   },
@@ -169,39 +195,47 @@ export const upgrades: UpgradeDef[] = [
   {
     id: 'zones',
     area: 'gate',
-    name: 'More boarding zones',
-    description: 'Board in two groups, the back half of the plane first. A smaller crowd at the gate moves faster.',
-    // Only one level in the first playtest: in the simulator a third zone made
-    // boarding slower on this plane. Bigger planes can add more.
+    name: 'Third boarding zone',
+    description: 'Split the plane into three groups. Smaller groups jam the aisle less, but the plane needs to be long enough.',
     maxLevel: 1,
-    cost: { base: 390, growth: 2 },
+    cost: { base: 20000, growth: 1 },
     effects: [{ stat: 'zones', op: 'add', amount: 1 }],
     unit: 'count',
-    requires: [{ id: 'stowSpeed', level: 8 }],
+    requires: [{ id: 'planeRows', level: 4 }],
   },
   {
     id: 'backToFront',
     area: 'gate',
     name: 'Back to front inside a zone',
-    description: 'The gate agent lines people up by row, back first, so nobody climbs past a stowing passenger.',
+    description: 'The gate agent lines each zone up back row first, so fewer people climb past someone stowing a bag.',
     maxLevel: 1,
-    cost: { base: 1170, growth: 1 },
+    cost: { base: 60000, growth: 1 },
     effects: [{ stat: 'backToFront', op: 'add', amount: 1 }],
     unit: 'unlock',
-    // Needs zones first, so buying zones afterwards can never slow boarding down.
     requires: [{ id: 'zones', level: 1 }],
   },
 
   /* ---------- Plane ---------- */
   {
+    id: 'walkSpeed',
+    area: 'plane',
+    name: 'Walking speed',
+    description: 'Passengers walk the jet bridge and aisle 3% faster.',
+    maxLevel: 40,
+    cost: { base: 25, growth: 2 },
+    effects: [{ stat: 'walkRowsPerSecond', op: 'mul', amount: 1.03 }],
+    unit: 'speed',
+  },
+  {
     id: 'stowSpeed',
     area: 'plane',
     name: 'Stowing speed',
-    description: 'Bags go into the overhead bins 2% faster. At level 20 the bins open wider: over the hump.',
+    description: 'Bags go into the overhead bins 3% faster. At level 20 the bins open wider: over the hump.',
     maxLevel: 40,
-    cost: { base: 16, growth: 1.45 },
-    effects: [{ stat: 'stowSeconds', op: 'mul', amount: 0.98 }],
+    cost: { base: 65, growth: 2 },
+    effects: [{ stat: 'stowSeconds', op: 'mul', amount: 0.97 }],
     unit: 'seconds',
+    requires: [{ id: 'bagFee', level: 1 }],
     hump: {
       level: 20,
       effect: { stat: 'stowSeconds', op: 'mul', amount: 0.7 },
@@ -209,50 +243,39 @@ export const upgrades: UpgradeDef[] = [
     },
   },
   {
-    id: 'walkSpeed',
-    area: 'plane',
-    name: 'Walking speed',
-    description: 'Passengers walk the jet bridge and aisle 2% faster.',
-    maxLevel: 40,
-    cost: { base: 26, growth: 1.45 },
-    effects: [{ stat: 'walkRowsPerSecond', op: 'mul', amount: 1.02 }],
-    unit: 'speed',
-    requires: [{ id: 'stowSpeed', level: 3 }],
-  },
-  {
     id: 'planeRows',
     area: 'plane',
-    name: 'Plane seats',
-    description: 'Add a row of 4 seats. More passengers pay more on landing, but the aisle jams worse.',
-    maxLevel: 5,
-    cost: { base: 195, growth: 2.3 },
+    name: 'Stretch the plane',
+    description: 'Stretch the plane by one row of 2 seats. More passengers pay more, but the aisle gets longer to fill.',
+    maxLevel: 4,
+    cost: { base: 100, growth: 6 },
     effects: [{ stat: 'planeRows', op: 'add', amount: 1 }],
     unit: 'count',
-    requires: [{ id: 'stowSpeed', level: 5 }],
+    requires: [{ id: 'arrivals', level: 1 }, { id: 'boardingPass', level: 1 }],
   },
   {
     id: 'onTime',
     area: 'plane',
     name: 'On-time bonus',
-    description: 'Landing pays 2% more when boarding finishes on schedule. Only while you are watching.',
+    description: 'Flights pay 3% more when boarding finishes on schedule. Only while you are watching.',
     maxLevel: 40,
-    cost: { base: 46, growth: 1.45 },
-    effects: [{ stat: 'onTimeMult', op: 'add', amount: 0.02 }],
+    cost: { base: 120, growth: 2 },
+    effects: [{ stat: 'onTimeMult', op: 'add', amount: 0.03 }],
     unit: 'mult',
-    requires: [{ id: 'walkSpeed', level: 5 }],
+    requires: [{ id: 'planeRows', level: 1 }],
   },
 
   /* ---------- General ---------- */
   {
     id: 'tier',
     area: 'general',
-    name: 'Passenger tier: green',
-    description: 'Two more new passengers in a hundred are green. Green pays more on landing and spends more while waiting.',
-    maxLevel: 50,
-    cost: { base: 78, growth: 1.45 },
-    effects: [{ stat: 'greenShare', op: 'add', amount: 0.02 }],
+    name: 'Green pips',
+    description: 'Three more new passengers in a hundred are green. Green pays more on landing and spends more while waiting.',
+    maxLevel: 30,
+    cost: { base: 90, growth: 2 },
+    effects: [{ stat: 'greenShare', op: 'add', amount: 0.03 }],
     unit: 'percent',
-    requires: [{ id: 'foodStall', level: 3 }],
+    requires: [{ id: 'boardingPass', level: 1 }],
   },
 ];
 

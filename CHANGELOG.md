@@ -2,6 +2,19 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.4.0 · 2026-12-15 · Rebuilt on layout version 3
+
+- The airport is redrawn on layout version 3: a side entrance, one check-in kiosk off the main path (two more drawn locked), a roped lane for boarding-pass holders along the wall, security, the waiting area with its café, and the gate room, all joined as one terminal. Gate 2, the priority box and the skip-it-all lane are drawn locked for later.
+- The plane parks at Stand 1 and the jet bridge is longer, reaching the door only while the plane is parked. Planes taxi in and out along the taxiway.
+- A new plane cycle: the plane taxis in, the arriving passengers get off front row first (with their bags), and only then does boarding start. Pay for a flight is worked out at takeoff and paid when the plane lands back. (Cory's v3 layout notes.)
+- The starter plane is 2 rows of 2 seats and stretches a row at a time, up to 6 rows. (First-hour board v3.)
+- No more standing outside: when the waiting area is full, the scanner holds the person it just scanned, so the security line backs up instead. When the security line is full, the kiosk holds its person and check-in backs up. Why: Cory saw people piling up beside the waiting area.
+- The waiting area starts much bigger (16 people) and grows with "Bigger waiting room".
+- The security line is longer (96 people) and a new upgrade, "Longer security line", adds 12 places a level, up to 144. The ropes stretch to fit. Why: Cory liked the shorter line but wants it to grow with upgrades.
+- Security has a fast lane with its own scanner, bought as an upgrade around minute 30. Fast-pass holders use it once it's built.
+- Upgrades now open in the order of the first-hour board v3: only the scanner and walking speed are open at the start.
+- Saves use format v5, so old saves start fresh.
+
 ## 0.3.1 · 2026-12-15 · Zone boxes and rope lines that hold
 
 - Zone boxes: as soon as the plane is at the gate, everyone for that flight walks from the waiting area to their zone's box, so every box is full before zone 1 is called. Boxes are compact, with a spot for each seat, zone 1 nearest the desk.
