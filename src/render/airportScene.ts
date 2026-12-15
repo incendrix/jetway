@@ -211,12 +211,12 @@ export class AirportScene {
   private floorKey = '';
   /** Where each passenger's current walk began. */
   private walk = new Map<number, { stage: Passenger['stage']; from: Point }>();
-  /** Each person's distance along their line, moving up toward their place. */
-
   private cash = label('$0', 26, C.cash, 'bold');
   private flights = label('', 13, C.dim);
   private status = label('', 15, C.text);
   private detail = label('', 13, C.dim);
+  /** How many people are in each area right now, to see whether lines are growing or clearing. */
+  private crowd = label('', 13, C.text);
   private speed = label('', 13, C.accent, 'bold');
 
   constructor(private app: Application) {
@@ -224,7 +224,7 @@ export class AirportScene {
     this.planeBox.addChild(this.planeG);
     this.map.addChild(this.floor, this.labels, this.planeBox, this.g);
     this.world.addChild(this.map);
-    this.hud.addChild(this.cash, this.flights, this.status, this.detail, this.speed);
+    this.hud.addChild(this.cash, this.flights, this.crowd, this.status, this.detail, this.speed);
     app.stage.addChild(this.world, this.hud);
     this.camera = new Camera(app, this.world, WORLD_W, WORLD_H);
   }
@@ -613,6 +613,12 @@ export class AirportScene {
     this.cash.position.set(16, 12);
     this.flights.text = `${state.flightsLanded} flights · ${state.passengersServed} passengers`;
     this.flights.position.set(16, 44);
+    const count = (...stages: string[]) => state.passengers.filter((p) => stages.includes(p.stage)).length;
+    const checkin = state.checkinQueue.length + count('toCheckin', 'checkin');
+    const security = state.securityQueue.length + state.fastQueue.length + count('toSecurity', 'scanning');
+    const waiting = count('toWaiting', 'waiting');
+    this.crowd.text = `Check-in ${checkin} · Security line ${state.securityQueue.length} of ${s.securityPlaces} (${security} in all) · Waiting area ${waiting} of ${s.waitingRoom} · Zone boxes ${count('toZone', 'zoneBox')}`;
+    this.crowd.position.set(16, 64);
     this.speed.text = state.speed === 1 ? '' : 'Speed ×' + state.speed;
     this.speed.anchor.set(1, 0);
     this.speed.position.set(w - 16, 16);

@@ -2,6 +2,11 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.4.2 · 2026-12-15 · Quicker flights, live crowd counts
+
+- A flight is away for 3 seconds between taking off and coming back (was 15). Why: Cory wants only a 2 or 3 second pause. In the simulator that's about 72 flights in the first hour instead of 61.
+- A new line at the top shows how many people are at check-in, in the security line (out of how many it holds), in the waiting area (out of its room) and in the zone boxes, so you can see whether lines are growing or clearing.
+
 ## 0.4.1 · 2026-12-15 · Real lines, first come first served, one zone to start
 
 - Lines are walked for real. Each person has a place along the ropes, the rules and the drawing use the same paths, and nobody is served until they've walked up to the front. Why: Cory saw people leaving the queue lines; the rules served people before their dot had reached the front.

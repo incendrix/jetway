@@ -146,7 +146,7 @@ export const balance = {
 
   flight: {
     /** Seconds the plane is away between pushing back and taxiing in again. */
-    flightSeconds: 15,
+    flightSeconds: 3,
     /** Each flight also pays this much per seat on the plane, full or not (the fee by plane size). */
     feePerSeat: 1,
     /** On-time target: boarding should finish within this many seconds... */
