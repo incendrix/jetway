@@ -1,0 +1,87 @@
+/* Styles for the developer panel (see devPanel.ts). */
+.dev-toggle {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 10;
+  font: 600 13px system-ui, sans-serif;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid #2f3d4a;
+  background: #111a23;
+  color: #8494a3;
+  cursor: pointer;
+}
+
+.dev-panel {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  bottom: calc(56px + env(safe-area-inset-bottom));
+  z-index: 10;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  background: #0d1117;
+  border: 1px solid #2f3d4a;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.dev-panel[hidden] {
+  display: none;
+}
+
+.dev-panel h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: #ff7a33;
+}
+
+.dev-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid #1f2630;
+}
+
+.dev-row .label {
+  flex: 1 1 100%;
+  color: #8494a3;
+  font-size: 13px;
+}
+
+.dev-panel button {
+  font: 500 13px system-ui, sans-serif;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 0;
+  background: #1f2630;
+  color: #dbe6ef;
+  cursor: pointer;
+}
+
+.dev-panel button.on {
+  background: #ff7a33;
+  color: #fff;
+}
+
+.dev-panel button.danger {
+  background: #5a1f1f;
+}
+
+.dev-panel label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 10px;
+}
+
+.dev-panel .hint {
+  color: #5e6b78;
+  font-size: 12px;
+  margin-top: 6px;
+}

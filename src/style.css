@@ -1,0 +1,20 @@
+/* Page-level styles. The game itself is drawn by PixiJS on a canvas;
+   this file only sets up the page around it and styles the dev panel. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #0b1016;
+  color: #dbe6ef;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  overflow: hidden;
+  /* Stop the phone from zooming or scrolling when you tap the game. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+}
