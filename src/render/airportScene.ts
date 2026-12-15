@@ -55,6 +55,8 @@ const C = {
   bridgeLine: 0x86a0b6,
   bridgeFill: 0x1a2733,
   bag: 0xffd34d,
+  door: 0xffd34d,
+  entry: 0x1f2f3c,
   ring: 0x5fd4e6,
   cash: 0x5fe08a,
   arrivals: 0xe0b25a,
@@ -138,6 +140,20 @@ function toMap(pose: Pose, lx: number, ly: number): Point {
 }
 
 /**
+ * Where the serving bar stands for someone at a desk: fixed at the desk side,
+ * between where they stand and the desk. Undefined when they're not at a desk.
+ */
+function deskBarSpot(p: Passenger): Point | undefined {
+  if (p.stage === 'checkin') return pt((KIOSK_X[p.booth] ?? KIOSK_X[0]) - 7, KIOSK_SERVE_Y - 2);
+  if (p.stage === 'scanning') {
+    const spot = p.booth === 1 ? FAST_SCANNER : MAIN_SCANNER;
+    return pt(spot.x - 7, spot.y);
+  }
+  if (p.stage === 'gateScan') return pt(GATE_SCAN.x + 8.5, GATE_SCAN.y);
+  return undefined;
+}
+
+/**
  * Where a position along the jet bridge and aisle is. Positions are in rows:
  * negative is the bridge (−jetwayRows is the gate end), 0 the door, row r
  * sits at r + 1.
@@ -147,6 +163,14 @@ function cabinPoint(pos: number, pose: Pose): Point {
   if (pos <= 0) return BRIDGE.at(((pos + J) / J) * BRIDGE.length);
   if (pos < 1) return toMap(pose, DOOR.x * (1 - pos), DOOR.y - 10 * pos);
   return toMap(pose, 0, rowY(pos - 1));
+}
+
+/** Plane coordinates turned into a flat list of map coordinates, for drawing a shape. */
+function local(pose: Pose, pts: number[][]): number[] {
+  return pts.flatMap(([x, y]) => {
+    const p = toMap(pose, x, y);
+    return [p.x, p.y];
+  });
 }
 
 function seatPoint(seat: number, pose: Pose): Point {
@@ -409,10 +433,11 @@ export class AirportScene {
       const c = seatPoint(seat, pose);
       g.poly(square(c, 3.5, pose.a)).stroke({ width: 0.7, color: C.seat });
     }
-    // The door.
-    const d1 = toMap(pose, 10.6, 41);
-    const d2 = toMap(pose, 13.4, 50);
-    g.moveTo(d1.x, d1.y).lineTo(d2.x, d2.y).stroke({ width: 2, color: 0x0a0f14 });
+    // The entry area: a small open space ahead of row 1 that the door opens into (Cory's pick).
+    // Larger planes may change this later.
+    g.poly(local(pose, [[-9.5, 40.5], [9.5, 40.5], [9.5, 52], [-9.5, 52]])).fill(C.entry);
+    // The door, on the side of the entry area, with a yellow outline so it's easy to find.
+    g.poly(local(pose, [[10.4, 42], [13.6, 42], [13.6, 50], [10.4, 50]])).fill(0x0a0f14).stroke({ width: 0.8, color: C.door });
   }
 
   private drawBridge(pose: Pose | null): void {
@@ -558,16 +583,20 @@ export class AirportScene {
       g.circle(at.x, at.y, 6).fill({ color, alpha: pulse });
     }
     g.circle(at.x, at.y, 3).fill(color);
-    // Fast pass: a ring around the dot that slowly fades in and out.
+    // Fast pass tag: a ring that breathes softly, brightening and dimming over
+    // 5 seconds, each on its own timing (Cory's pick).
     if (p.fastPass) {
-      const fade = 0.2 + 0.6 * (0.5 + 0.5 * Math.sin(this.clock * 1.6 + p.id));
-      g.circle(at.x, at.y, 4.8).stroke({ width: 0.8, color: C.ring, alpha: fade });
+      const phase = (p.id * 2.39996) % (Math.PI * 2); // spread starts evenly
+      const breath = 0.5 - 0.5 * Math.cos((this.clock * Math.PI * 2) / 5 + phase);
+      g.circle(at.x, at.y, 4.8).stroke({ width: 0.8, color: C.ring, alpha: 0.15 + 0.4 * breath });
     }
-    // Being served (kiosk, scanner, desk, stowing a bag): a small bar beside the dot fills up.
-    const served =
-      ((p.stage === 'checkin' || p.stage === 'scanning') && !isHeld(p)) || p.stage === 'gateScan' ||
-      (p.stage === 'cabin' && p.cabinPhase === 'stowing');
-    if (served && p.duration > 0) this.bar(at, 1 - p.timer / p.duration);
+    // Being served: a thin white bar fills up from the bottom. At a kiosk,
+    // scanner or the gate desk it stands at the desk side (Cory's pick);
+    // stowing a bag has no desk, so it stays beside the dot.
+    const done = p.duration > 0 ? 1 - p.timer / p.duration : 0;
+    const desk = deskBarSpot(p);
+    if (desk && p.duration > 0 && !isHeld(p)) this.bar(desk, done);
+    else if (p.stage === 'cabin' && p.cabinPhase === 'stowing' && p.duration > 0) this.bar(pt(at.x - 6.5, at.y), done);
     // A carry-on bag is the only marker: a yellow square at their side, lifted overhead while stowing.
     if (p.carryOn && p.stage !== 'seated') {
       if (p.stage === 'cabin' && p.cabinPhase === 'stowing') {
@@ -589,15 +618,17 @@ export class AirportScene {
       at = a.phase === 'aisle' ? cabinPoint(a.pos, pose) : seatPoint(a.seat, pose);
     }
     this.g.circle(at.x, at.y, 3).fill({ color, alpha: 0.55 });
-    if (a.phase === 'standing' && a.duration > 0) this.bar(at, 1 - a.timer / a.duration);
+    if (a.phase === 'standing' && a.duration > 0) this.bar(pt(at.x - 6.5, at.y), 1 - a.timer / a.duration);
     if (a.carryOn && a.phase !== 'seated') this.g.rect(at.x + 2, at.y + 1.5, 2, 2).fill({ color: C.bag, alpha: 0.7 });
   }
 
-  /** A small bar beside a dot that fills while they're being served. */
+  /** A thin white bar, centred on `at`, that fills from the bottom while someone is served. */
   private bar(at: Point, done: number): void {
     const d = Math.max(0, Math.min(1, done));
-    this.g.rect(at.x + 5, at.y - 3.5, 1.5, 7).fill(C.lane);
-    this.g.rect(at.x + 5, at.y + 3.5 - 7 * d, 1.5, 7 * d).fill(C.cash);
+    const w = 1.5;
+    const h = 8.5;
+    this.g.roundRect(at.x - w / 2, at.y - h / 2, w, h, 0.7).fill({ color: 0xffffff, alpha: 0.16 });
+    if (d > 0) this.g.roundRect(at.x - w / 2, at.y + h / 2 - h * d, w, h * d, 0.7).fill(0xffffff);
   }
 
   /* ---------- Text on top of the screen (doesn't zoom) ---------- */
@@ -612,7 +643,7 @@ export class AirportScene {
     this.cash.text = '$' + Math.floor(state.cash).toLocaleString('en-US');
     this.cash.position.set(16, 12);
     const pr = balance.progress;
-    this.flights.text = `${state.flightsLanded} flights · ${state.passengersServed} passengers · ${state.miles} Miles · ${state.skillPoints} skill points (next ${state.xp}/${pr.xpPerSkillPoint})`;
+    this.flights.text = `${state.flightsLanded} flights · ${state.passengersServed} passengers · ${state.miles} Miles (next ${state.mileLandings}/${pr.landingsPerMile}) · ${state.skillPoints} skill points (next ${state.xp}/${pr.xpPerSkillPoint})`;
     this.flights.position.set(16, 44);
     const count = (...stages: string[]) => state.passengers.filter((p) => stages.includes(p.stage)).length;
     const checkin = state.checkinQueue.length + count('toCheckin', 'checkin');

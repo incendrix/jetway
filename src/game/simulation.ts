@@ -433,7 +433,7 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
       return;
     case 'flying':
       plane.timer -= dt;
-      if (plane.timer <= 0) comeBack(state, s);
+      if (plane.timer <= 0) comeBack(state, s, watching);
       return;
   }
 }
@@ -581,15 +581,22 @@ function takeOff(state: GameState, s: Stats): void {
 }
 
 /** The plane comes back: the flight pays, and it taxis in with a new load of people getting off here. */
-function comeBack(state: GameState, s: Stats): void {
+function comeBack(state: GameState, s: Stats, watching: boolean): void {
   const plane = state.plane;
   earn(state, plane.pendingPay, 'landing');
   state.stats.lastPayout = plane.pendingPay;
   state.flightsLanded += 1;
   state.passengersServed += plane.pendingPassengers;
-  // Every landing also gives a Mile and experience; a full experience bar gives a skill point.
+  // Landings you watch count toward Miles (1 per 10 for now). Every landing
+  // gives experience, and a full experience bar gives a skill point.
   const pr = balance.progress;
-  state.miles += pr.milesPerLanding;
+  if (watching) {
+    state.mileLandings += 1;
+    while (state.mileLandings >= pr.landingsPerMile) {
+      state.mileLandings -= pr.landingsPerMile;
+      state.miles += 1;
+    }
+  }
   state.xp += pr.xpPerLanding;
   while (state.xp >= pr.xpPerSkillPoint) {
     state.xp -= pr.xpPerSkillPoint;

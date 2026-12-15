@@ -2,6 +2,13 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.4.4 · 2026-12-15 · Miles while you watch, and three visual picks
+
+- Miles now come from landings you watch: 1 Mile for every 10 landings while the game is on screen. Landings while you're away give no Miles for now. Experience and skill points are unchanged. Why: Cory's call, to keep Miles scarce (about 7 an hour instead of about 72). The top line shows progress to the next Mile.
+- Tag rings breathe softly: each fast pass ring slowly brightens and dims over 5 seconds, each on its own timing (Cory's pick).
+- The serving timer is a thin white bar that fills up from the bottom, standing at the desk side of the kiosk, scanner or gate desk instead of riding on the dot (Cory's pick).
+- The plane has a small entry area ahead of row 1, and the door, outlined in yellow, opens into it (Cory's pick; larger planes may change this later).
+
 ## 0.4.3 · 2026-12-15 · Miles and skill points from landings
 
 - Every landing gives 1 Mile and 1 experience. Ten experience give a skill point, so about one every 10 flights (Cory's rule). The top line shows Miles, skill points and the experience toward the next one. Nothing spends them yet: the skill tree is being designed.

@@ -201,8 +201,10 @@ export interface GameState {
   cash: number;
   flightsLanded: number;
   passengersServed: number;
-  /** Miles, the premium currency. Each landing gives some (Cory's rule). */
+  /** Miles, the premium currency. 1 Mile for every 10 landings you watch (Cory's rule). */
   miles: number;
+  /** Watched landings toward the next Mile. */
+  mileLandings: number;
   /** Experience toward the next skill point. Each landing gives some. */
   xp: number;
   /** Skill points earned and not yet spent (the skill tree comes later). */
@@ -241,6 +243,7 @@ export function newGame(seed = newSeed()): GameState {
     cash: 0,
     flightsLanded: 0,
     miles: 0,
+    mileLandings: 0,
     xp: 0,
     skillPoints: 0,
     passengersServed: 0,
@@ -323,6 +326,7 @@ export function loadGame(): GameState {
     for (const u of upgrades) data.levels[u.id] ??= 0;
     // Miles, experience and skill points came after version 6 started.
     data.miles ??= 0;
+    data.mileLandings ??= 0;
     data.xp ??= 0;
     data.skillPoints ??= 0;
     return data;

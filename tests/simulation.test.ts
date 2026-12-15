@@ -95,14 +95,24 @@ test('nobody is served before they have walked up to the front of their line', (
   assert.ok(served > 0);
 });
 
-test('each landing gives a Mile and experience, and a full bar gives a skill point', () => {
+test('every 10 watched landings give a Mile, and a full bar gives a skill point', () => {
   const s = newGame(18);
   play(s, 900);
   const pr = balance.progress;
   assert.ok(s.flightsLanded >= pr.xpPerSkillPoint, 'enough flights to earn a skill point');
-  assert.equal(s.miles, s.flightsLanded * pr.milesPerLanding);
+  assert.equal(s.miles * pr.landingsPerMile + s.mileLandings, s.flightsLanded);
+  assert.ok(s.mileLandings < pr.landingsPerMile);
   assert.equal(s.skillPoints * pr.xpPerSkillPoint + s.xp, s.flightsLanded * pr.xpPerLanding);
   assert.ok(s.xp < pr.xpPerSkillPoint);
+});
+
+test('landings while nobody is watching give no Miles', () => {
+  const s = newGame(18);
+  advance(s, 900, { watching: false });
+  assert.ok(s.flightsLanded > 10);
+  assert.equal(s.miles, 0);
+  assert.equal(s.mileLandings, 0);
+  assert.ok(s.skillPoints > 0, 'experience still counts');
 });
 
 test('the same seed plays out exactly the same', () => {
