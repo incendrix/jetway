@@ -124,5 +124,9 @@ export function loadGame(): GameState {
 }
 
 export function deleteSave(): void {
-  localStorage.removeItem(SAVE_KEY);
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch {
+    // Nothing saved, or storage is switched off. Either way, nothing to delete.
+  }
 }

@@ -9,6 +9,11 @@
  *   5. adds the developer panel.
  */
 import { Application } from 'pixi.js';
+// Some places that host web pages (and some app wrappers) block a browser
+// feature PixiJS normally uses to speed up drawing. This import swaps in a
+// version that works everywhere, at a tiny cost in speed. Despite its name,
+// it makes the game *safer* to run, not less safe.
+import 'pixi.js/unsafe-eval';
 import './style.css';
 import { loadGame, saveGame } from './game/state';
 import { advance } from './game/simulation';

@@ -77,16 +77,7 @@ export function createDevPanel(holder: { state: GameState }): void {
       ),
       row('Run', [
         button('Save now', () => saveGame(holder.state)),
-        button(
-          'Reset run',
-          () => {
-            if (!confirm('Start over from $0? This deletes the save on this device.')) return;
-            deleteSave();
-            holder.state = newGame();
-          },
-          false,
-          'danger',
-        ),
+        resetButton(),
       ]),
     );
 
@@ -94,6 +85,31 @@ export function createDevPanel(holder: { state: GameState }): void {
     hint.className = 'hint';
     hint.textContent = 'Tip: press ` to open or close this panel.';
     panel.append(hint);
+  }
+
+  /**
+   * "Reset run" needs two taps, so a stray tap can't wipe your progress.
+   * (A pop-up "Are you sure?" box would be simpler, but some places that
+   * show web pages block pop-ups.)
+   */
+  let resetArmedUntil = 0;
+  function resetButton(): HTMLButtonElement {
+    const armed = Date.now() < resetArmedUntil;
+    return button(
+      armed ? 'Tap again to reset' : 'Reset run',
+      () => {
+        if (Date.now() < resetArmedUntil) {
+          resetArmedUntil = 0;
+          deleteSave();
+          holder.state = newGame();
+        } else {
+          resetArmedUntil = Date.now() + 3000;
+          setTimeout(render, 3100); // put the label back if you don't tap again
+        }
+      },
+      false,
+      'danger',
+    );
   }
 
   function row(label: string, controls: HTMLElement[]): HTMLElement {
