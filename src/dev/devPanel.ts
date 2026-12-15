@@ -20,7 +20,7 @@ import { advance } from '../game/simulation';
 import { creditAway } from '../game/away';
 import { dailyStartsIn } from '../game/daily';
 import { setLevel } from '../game/shop';
-import { deleteSave, newGame, saveGame, type Features, type GameState, type Tweaks } from '../game/state';
+import { deleteSave, newGame, saveGame, type Features, type FlowStyle, type GameState, type Tweaks } from '../game/state';
 
 const SPEEDS = [1, 3, 10, 60];
 const TWEAKS: [keyof Tweaks, string][] = [
@@ -34,6 +34,12 @@ const SKIPS: [string, number][] = [
   ['10 min', 10 * 60],
   ['1 hour', 60 * 60],
   ['8 hours', 8 * 60 * 60],
+];
+/** The flow styles to try (see FlowStyle in state.ts). Every one varies how long desks take. */
+const FLOW_STYLES: [FlowStyle, string][] = [
+  ['wobble', 'A: Wobble only'],
+  ['quick', 'B: Quick check-ins'],
+  ['pairs', 'C: Pairs'],
 ];
 const FEATURE_NAMES: [keyof Features, string][] = [
   ['pilots', 'Pilots'],
@@ -100,6 +106,10 @@ export function createDevPanel(holder: { state: GameState }): void {
         button('+$1K', () => (holder.state.cash += 1_000)),
         button('+$1M', () => (holder.state.cash += 1_000_000)),
       ]),
+      row(
+        'Flow style (A: desk times vary a little. B: also some people tap through the kiosk in a moment. C: also some arrive as pairs and check in together)',
+        FLOW_STYLES.map(([style, name]) => button(name, () => (holder.state.flow = style), s.flow === style)),
+      ),
       row(
         'Features (switches for systems we haven\'t built yet)',
         FEATURE_NAMES.map(([key, name]) => checkbox(name, s.features[key], (on) => (holder.state.features[key] = on))),

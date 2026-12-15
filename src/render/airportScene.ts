@@ -14,10 +14,10 @@
  *   └─ side entrance (bottom left) ───────────────────────────────┘
  *
  * Every line is a path (see game/lines.ts). The rules give each person a
- * distance along their line, and they're drawn exactly there: newcomers
- * walk up the walkway beside the ropes, step in at the end of the lane the
- * line has reached, and walk forward along the ropes. Nobody is served until
- * they've reached the front, so nobody cuts across a rope.
+ * distance along their line, and they're drawn exactly there: everyone
+ * steps in at the back of the roped snake and walks it to the front. A rope
+ * runs all the way round each snake, open only where people step in and
+ * out. Nobody is served until they've reached the front.
  *
  * Coordinates below are in "layout units", the same numbers as the layout
  * page (560 × 1000). The map is drawn twice that size in the world, so a dot
@@ -25,7 +25,7 @@
  */
 import { Container, Graphics, Text, type Application } from 'pixi.js';
 import { balance } from '../data/balance';
-import { FAST_LINE, GATE_LINE, KIOSK_ENTRY_X, KIOSK_LINE, Path, SECURITY_ENTRY_X, pt, securityLine, type Point } from '../game/lines';
+import { FAST_LINE, GATE_LINE, KIOSK_LINE, Path, pt, securityLine, snakeRopes, type Point } from '../game/lines';
 import { isHeld, rowOf, scheduleSeconds, seatsFor, sideOf, zoneOf } from '../game/simulation';
 import type { Arrival, GameState, Passenger } from '../game/state';
 import { computeStats, type Stats } from '../game/stats';
@@ -79,9 +79,6 @@ const KIOSK_X = [128, 218, 308];
 const KIOSK_SERVE_Y = 853;
 /** Pass holders walk this lane along the wall, then wait at its top end if security is full. */
 const PASS_LANE = [pt(30, 972), pt(380, 972), pt(380, 872)];
-/** The walkways beside the roped lines, where newcomers walk up to the lane where the line ends. */
-const KIOSK_WALKWAY_X = KIOSK_ENTRY_X + 13;
-const SECURITY_WALKWAY_X = SECURITY_ENTRY_X + 13;
 const MAIN_SCANNER = pt(250, 684);
 const FAST_SCANNER = pt(470, 684);
 /** Mill area inside the rounded waiting area. */
@@ -180,19 +177,11 @@ function seatPoint(seat: number, pose: Pose): Point {
 /* ---------- The security line: its ropes get longer as it holds more people ---------- */
 
 
-/** Ropes between the lanes of a snaking line, with a gap where the line turns. */
-function drawRopes(f: Graphics, line: Path, x0: number, x1: number): void {
-  const pts = line.pts;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    if (a.x !== b.x || Math.abs(b.y - a.y) < 12) continue; // only the turns between full lanes
-    const y = (a.y + b.y) / 2;
-    const turnLeft = Math.abs(a.x - x0) < Math.abs(a.x - x1);
-    const from = turnLeft ? x0 + 7 : x0;
-    const to = turnLeft ? x1 : x1 - 7;
-    f.moveTo(from, y).lineTo(to, y).stroke({ width: 1, color: C.rope });
-    f.circle(from, y, 1.6).circle(to, y, 1.6).fill(C.rope);
+/** The ropes around a snaking line (see snakeRopes in lines.ts), with a post at each end. */
+function drawRopes(f: Graphics, line: Path): void {
+  for (const [x1, y1, x2, y2] of snakeRopes(line)) {
+    f.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: 1, color: C.rope });
+    f.circle(x1, y1, 1.6).circle(x2, y2, 1.6).fill(C.rope);
   }
 }
 
@@ -352,10 +341,7 @@ export class AirportScene {
     text('Security', 330, 696, 7.5, C.text, 0, 'bold');
     const line = securityLine(s.securityPlaces);
     drawLane(f, new Path(line.pts.slice(2)));
-    const left = line.pts[2].x;
-    drawRopes(f, line, left, 420);
-    // The walkway up the right side, where newcomers walk to the lane the line has reached.
-    f.moveTo(SECURITY_WALKWAY_X, 842).lineTo(SECURITY_WALKWAY_X, 730).stroke({ width: 8, color: C.lane, alpha: 0.6 });
+    drawRopes(f, line);
     text(`holds ${s.securityPlaces}`, 300, 828, 5, C.dim, 0.5);
     fixture(230, 678, 40, 12);
     text('Scanner', 276, 684, 5.5);
@@ -383,8 +369,9 @@ export class AirportScene {
       }
     });
     drawLane(f, new Path(KIOSK_LINE.pts.slice(2)));
-    drawRopes(f, KIOSK_LINE, 50, 320);
-    f.moveTo(30, 956).lineTo(KIOSK_WALKWAY_X, 956).lineTo(KIOSK_WALKWAY_X, 890).stroke({ width: 8, color: C.lane, alpha: 0.6, join: 'round' });
+    drawRopes(f, KIOSK_LINE);
+    // The way in: along the bottom wall to the back of the check-in snake.
+    f.moveTo(30, 956).lineTo(320, 956).lineTo(320, 944).stroke({ width: 8, color: C.lane, alpha: 0.6, join: 'round' });
     f.moveTo(18, 972).lineTo(380, 972).lineTo(380, 856).stroke({ width: 15, color: 0x1a2b37, join: 'round' });
     for (let x = 60; x < 360; x += 40) f.moveTo(x, 968).lineTo(x + 5, 972).lineTo(x, 976).stroke({ width: 1.2, color: 0x6f8aa0 });
     for (let y = 940; y > 870; y -= 30) f.moveTo(376, y).lineTo(380, y - 5).lineTo(384, y).stroke({ width: 1.2, color: 0x6f8aa0 });
@@ -467,22 +454,22 @@ export class AirportScene {
           return along([ENTRANCE, ...PASS_LANE], progress);
         }
       {
-        // Along the bottom wall, then up the walkway beside the ropes to the lane where the line ends.
-        const join = KIOSK_LINE.at(p.lineDist);
-        return along([ENTRANCE, pt(30, 956), pt(KIOSK_WALKWAY_X, 956), pt(KIOSK_WALKWAY_X, join.y), join], progress);
+        // Along the bottom wall to the back of the check-in snake.
+        return along([ENTRANCE, pt(30, 956), pt(320, 956), KIOSK_LINE.at(KIOSK_LINE.length)], progress);
       }
       case 'checkinQueue':
         return KIOSK_LINE.at(p.lineDist);
       case 'checkin': {
-        const x = KIOSK_X[p.booth] ?? KIOSK_X[0];
+        // The second of a pair stands beside the first.
+        const x = (KIOSK_X[p.booth] ?? KIOSK_X[0]) + (p.second ? 9 : 0);
         return along([from, pt(x, KIOSK_SERVE_Y)], quick);
       }
       case 'toSecurity': {
         const fast = p.fastPass && at.stats.fastLane >= 1;
         if (fast) return along([from, pt(from.x, 852), pt(400, 852), pt(470, 834), FAST_LINE.at(FAST_LINE.length)], progress);
-        // Up the walkway beside the security ropes to the lane where the line ends.
-        const join = at.security.at(p.lineDist);
-        return along([from, pt(from.x, 852), pt(400, 852), pt(SECURITY_WALKWAY_X, 840), pt(SECURITY_WALKWAY_X, join.y), join], progress);
+        // Across the check-in hall to the back of the security snake.
+        const back = at.security.at(at.security.length);
+        return along([from, pt(from.x, 852), pt(400, 852), pt(back.x, 838), back], progress);
       }
       case 'securityQueue':
         return at.security.at(p.lineDist);

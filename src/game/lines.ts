@@ -5,12 +5,14 @@
  * rules and the drawing use these same paths, so a person's place in a line
  * is a real distance along the ropes, the same in both.
  *
- *   front ●──────────────┐
- *                        │   people walk forward along the path,
- *   ┌────────────────────┘   never across a rope
- *   └────────────────────┐
- *                        ● back: newcomers step in at the end of the
- *                          lane where the line currently ends
+ *   ┏━━━━━━ front ●━━━━━━━━━━━━━━━┓   ropes (━) close the whole snake:
+ *   ┃   ┌──────────┘                 ┃   people walk forward along the path
+ *   ┃━━━│━━━━━━━━━━━━━━━━━━━━━━━━━  ┃   (─), never across a rope
+ *   ┃   └──────────────────────────┐ ┃
+ *   ┃  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━│━┃
+ *   ┃   ┌──────────────────────────┘ ┃
+ *   ┗━━━│━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ *       ● back: everyone steps in here and walks the whole snake
  *
  * Numbers are in "layout units", the same as the layout page (560 × 1000).
  * Nothing here draws anything; the airport scene does that.
@@ -58,18 +60,14 @@ export const P = (pairs: number[][]) => new Path(pairs.map(([x, y]) => pt(x, y))
 /** Space between people standing in a line. */
 export const SPACING = 9;
 
-/** The check-in line, front (by the kiosk) first. Newcomers come up its right side (x 320). */
+/** The check-in line, front (by the kiosk) first. Everyone steps in at its back, bottom right. */
 export const KIOSK_LINE = P([[128, 860], [128, 874], [50, 874], [50, 892], [320, 892], [320, 910], [50, 910], [50, 928], [320, 928], [320, 944]]);
-export const KIOSK_ENTRY_X = 320;
 
 /** The fast lane at security: one straight lane, front at the scanner. */
 export const FAST_LINE = P([[470, 700], [470, 822]]);
 
 /** The one line to the gate desk, front first. The front spot is where the agent scans. */
 export const GATE_LINE = P([[205, 352], [205, 446], [186, 446]]);
-
-/** The security line's right side, where newcomers come up beside the ropes. */
-export const SECURITY_ENTRY_X = 420;
 
 /**
  * The security snake, sized to hold `places` people: five lanes whose left
@@ -87,15 +85,44 @@ export function securityLine(places: number): Path {
     [420, 786], [left, 786], [left, 804], [420, 804], [420, 820]]);
 }
 
+/** Half a lane's width: ropes run this far either side of a lane's middle. */
+const HALF_LANE = 9;
+/** How much a rope stops short of a turn, leaving a gap to walk through. */
+const TURN_GAP = 7;
+
 /**
- * Where a newcomer steps into a snaking line: at the end of the lane the line
- * has reached, on the side people come up. Lanes past that stay empty, so
- * nobody walks the whole empty snake and nobody crosses a rope.
+ * The ropes around a snaking line, as straight pieces [x1, y1, x2, y2].
+ * There's a rope between every two lanes with a gap where the line turns,
+ * and an outer rope all the way round, open only where people step in (the
+ * back, bottom right) and where they step out (the front, at the top).
  */
-export function joinDistance(line: Path, entryX: number, peopleInLine: number): number {
-  const need = (peopleInLine + 1) * SPACING;
-  for (let i = 0; i < line.pts.length; i++) {
-    if (line.pts[i].x === entryX && line.dists[i] >= need) return line.dists[i];
+export function snakeRopes(line: Path): number[][] {
+  const pts = line.pts;
+  const lanes: { y: number; a: number; b: number }[] = [];
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].y === pts[i - 1].y && pts[i].x !== pts[i - 1].x) lanes.push({ y: pts[i].y, a: pts[i - 1].x, b: pts[i].x });
   }
-  return line.length;
+  if (lanes.length === 0) return [];
+  const h = HALF_LANE;
+  const xs = lanes.flatMap((l) => [l.a, l.b]);
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(...xs);
+  const first = lanes[0];
+  const last = lanes[lanes.length - 1];
+  const exitX = first.a; // the front: the first lane starts below the desk
+  const out: number[][] = [];
+  // Between lanes, with a gap at the turn.
+  for (let i = 0; i + 1 < lanes.length; i++) {
+    const y = (lanes[i].y + lanes[i + 1].y) / 2;
+    const turnX = lanes[i].b;
+    if (Math.abs(turnX - x0) < Math.abs(turnX - x1)) out.push([x0 + TURN_GAP, y, x1 + h, y]);
+    else out.push([x0 - h, y, x1 - TURN_GAP, y]);
+  }
+  // The outside: top (open where people step out to the desk), both sides, bottom (open where they step in).
+  out.push([x0 - h, first.y - h, exitX - h, first.y - h]);
+  out.push([exitX + h, first.y - h, exitX + h, first.y + h]);
+  out.push([x0 - h, first.y - h, x0 - h, last.y + h]);
+  out.push([x1 + h, first.y + h, x1 + h, last.y + h]);
+  out.push([x0 - h, last.y + h, x1 - h, last.y + h]);
+  return out;
 }
