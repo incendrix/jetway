@@ -1,0 +1,192 @@
+/* Styles for the welcome back card, daily reward card and milestone notes
+   (see rewardCards.ts). Same dark schematic look as the upgrade list. */
+.rw-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 8, 12, 0.55);
+  padding: 16px;
+}
+
+.rw-layer[hidden] {
+  display: none;
+}
+
+.rw-card {
+  width: min(340px, 100%);
+  background: #0d1117;
+  border: 1px solid #2f3d4a;
+  border-radius: 16px;
+  padding: 16px 18px 14px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  font-size: 14px;
+}
+
+.rw-card h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  color: #dbe6ef;
+}
+
+.rw-kicker {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #2f8fa6;
+}
+
+.rw-line {
+  margin: 0 0 6px;
+  color: #b8c6d2;
+}
+
+.rw-timebar {
+  height: 6px;
+  border-radius: 3px;
+  background: #1f2630;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.rw-timefill {
+  height: 100%;
+  background: #2f8fa6;
+}
+
+.rw-big {
+  font-size: 30px;
+  font-weight: 700;
+  color: #5fe08a;
+  margin: 4px 0 10px;
+}
+
+.rw-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.rw-stat {
+  background: #111a23;
+  border: 1px solid #1f2630;
+  border-radius: 10px;
+  padding: 6px 8px;
+}
+
+.rw-statv {
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.rw-statl {
+  font-size: 11px;
+  color: #8494a3;
+}
+
+.rw-note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: #8494a3;
+}
+
+.rw-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin: 6px 0 10px;
+}
+
+.rw-day {
+  border: 1px solid #2f3d4a;
+  border-radius: 8px;
+  padding: 5px 2px;
+  text-align: center;
+  background: #111a23;
+}
+
+.rw-day.miles {
+  border-color: #6b5a24;
+}
+
+.rw-day.done {
+  opacity: 0.4;
+}
+
+.rw-day.today {
+  border-color: #5fe08a;
+  background: #13261c;
+}
+
+.rw-dayn {
+  font-size: 10px;
+  color: #8494a3;
+}
+
+.rw-dayv {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rw-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.rw-buttons button {
+  flex: 1;
+  font: 600 14px system-ui, sans-serif;
+  padding: 10px 12px;
+  border-radius: 999px;
+  border: 1px solid #2f3d4a;
+  background: #111a23;
+  color: #dbe6ef;
+  cursor: pointer;
+}
+
+.rw-buttons button.rw-main {
+  background: #1b3b45;
+  border-color: #2f8fa6;
+}
+
+.rw-toasts {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.rw-toast {
+  background: #0d1117;
+  border: 1px solid #2f8fa6;
+  border-radius: 12px;
+  padding: 8px 14px;
+  min-width: 220px;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.6s, transform 0.6s;
+}
+
+.rw-toast.out {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.rw-toast-title {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.rw-toast-line {
+  font-size: 12px;
+  color: #5fe08a;
+}

@@ -17,6 +17,8 @@
 import './devPanel.css';
 import { upgrades } from '../data/upgrades';
 import { advance } from '../game/simulation';
+import { creditAway } from '../game/away';
+import { dailyStartsIn } from '../game/daily';
 import { setLevel } from '../game/shop';
 import { deleteSave, newGame, saveGame, type Features, type GameState, type Tweaks } from '../game/state';
 
@@ -80,6 +82,20 @@ export function createDevPanel(holder: { state: GameState }): void {
         'Skip ahead (as if you were away, so no on-time bonus)',
         SKIPS.map(([name, seconds]) => button(name, () => advance(holder.state, seconds, { watching: false }))),
       ),
+      row('Test away earnings (shows the welcome back card)', [
+        button('Away 30 min', () => creditAway(holder.state, 30 * 60)),
+        button('Away 3 h', () => creditAway(holder.state, 3 * 60 * 60)),
+      ]),
+      row('Test the daily reward', [
+        button('Daily reward now', () => {
+          const st = holder.state;
+          // It first shows after about an hour of play, so skip ahead to that if needed.
+          const wait = dailyStartsIn(st);
+          if (wait > 0) advance(st, wait, { watching: false });
+          // Forget today's claim, as if it were tomorrow.
+          st.daily.lastClaimDate = '';
+        }),
+      ]),
       row('Cash', [
         button('+$1K', () => (holder.state.cash += 1_000)),
         button('+$1M', () => (holder.state.cash += 1_000_000)),
