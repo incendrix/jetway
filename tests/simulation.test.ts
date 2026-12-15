@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balance } from '../src/data/balance.ts';
+import { rewards } from '../src/data/rewards.ts';
 import { upgrades } from '../src/data/upgrades.ts';
 import { advance, groupsClosed, isHeld, rowOf, seatsFor, zoneOf } from '../src/game/simulation.ts';
 import { SPACING } from '../src/game/lines.ts';
@@ -100,7 +101,10 @@ test('each landing gives a Mile and experience, and a full bar gives a skill poi
   play(s, 900);
   const pr = balance.progress;
   assert.ok(s.flightsLanded >= pr.xpPerSkillPoint, 'enough flights to earn a skill point');
-  assert.equal(s.miles, s.flightsLanded * pr.milesPerLanding);
+  // Milestones reached along the way pay their own Miles on top (see rewards.test.ts).
+  const milestoneMiles = [...rewards.milestones.flights.slice(0, s.milestones.flights), ...rewards.milestones.passengers.slice(0, s.milestones.passengers)]
+    .reduce((sum, m) => sum + m.miles, 0);
+  assert.equal(s.miles, s.flightsLanded * pr.milesPerLanding + milestoneMiles);
   assert.equal(s.skillPoints * pr.xpPerSkillPoint + s.xp, s.flightsLanded * pr.xpPerLanding);
   assert.ok(s.xp < pr.xpPerSkillPoint);
 });

@@ -33,8 +33,19 @@
  * comes back.
  */
 import { balance, baseStats } from '../data/balance.ts';
+import { rewards } from '../data/rewards.ts';
 import { upgrades } from '../data/upgrades.ts';
 import { newSeed } from './rng.ts';
+import {
+  newAwayState,
+  newDailyState,
+  newIncomeState,
+  newMilestoneState,
+  type AwayState,
+  type DailyState,
+  type IncomeState,
+  type MilestoneState,
+} from './rewardState.ts';
 
 export type Stage =
   | 'toCheckin'
@@ -228,6 +239,14 @@ export interface GameState {
   speed: number;
   features: Features;
   tweaks: Tweaks;
+  /** Away earnings: when you were last here, and what the welcome back card shows (see away.ts). */
+  away: AwayState;
+  /** The seven-day daily login calendar (see daily.ts). */
+  daily: DailyState;
+  /** Flights flown and passengers served milestones reached (see milestones.ts). */
+  milestones: MilestoneState;
+  /** Money earned per minute lately (see income.ts). */
+  income: IncomeState;
 }
 
 /** The state of a brand-new game. "Reset run" in the dev panel uses this. */
@@ -295,6 +314,10 @@ export function newGame(seed = newSeed()): GameState {
     speed: 1,
     features: { pilots: false, managers: false, research: false, tags: true },
     tweaks: { walk: 1, stow: 1, arrivals: 1, flight: 1, income: 1 },
+    away: newAwayState(),
+    daily: newDailyState(),
+    milestones: newMilestoneState(),
+    income: newIncomeState(),
   };
 }
 
@@ -325,9 +348,26 @@ export function loadGame(): GameState {
     data.miles ??= 0;
     data.xp ??= 0;
     data.skillPoints ??= 0;
+    fillRewardDefaults(data);
     return data;
   } catch {
     return newGame();
+  }
+}
+
+/**
+ * Saves from before away earnings, the daily reward and milestones get
+ * those parts filled in, so nobody loses their airport. Milestones already
+ * passed count as reached quietly, with no Miles paid twice.
+ */
+export function fillRewardDefaults(data: GameState): void {
+  data.away ??= newAwayState();
+  data.daily ??= newDailyState();
+  data.income ??= newIncomeState();
+  if (!data.milestones) {
+    data.milestones = newMilestoneState();
+    data.milestones.flights = rewards.milestones.flights.filter((m) => data.flightsLanded >= m.at).length;
+    data.milestones.passengers = rewards.milestones.passengers.filter((m) => data.passengersServed >= m.at).length;
   }
 }
 
