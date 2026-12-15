@@ -93,7 +93,8 @@ export function createRewardCards(holder: { state: GameState }): void {
     const grid = el('div', 'rw-grid');
     grid.append(stat(count(r.flights), r.flights === 1 ? 'flight landed' : 'flights landed'));
     grid.append(stat(count(r.passengers), 'passengers flown'));
-    grid.append(stat('+' + count(r.miles), 'Miles'));
+    // Landing Miles need you watching; Miles here come from milestones reached while away.
+    if (r.miles > 0) grid.append(stat('+' + count(r.miles), 'Miles from milestones'));
     if (r.skillPoints > 0) grid.append(stat('+' + count(r.skillPoints), r.skillPoints === 1 ? 'skill point' : 'skill points'));
     card.append(grid);
 

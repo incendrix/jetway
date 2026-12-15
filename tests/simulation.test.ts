@@ -96,7 +96,7 @@ test('nobody is served before they have walked up to the front of their line', (
   assert.ok(served > 0);
 });
 
-test('each landing gives a Mile and experience, and a full bar gives a skill point', () => {
+test('every 10 watched landings give a Mile, and a full bar gives a skill point', () => {
   const s = newGame(18);
   play(s, 900);
   const pr = balance.progress;
@@ -104,9 +104,22 @@ test('each landing gives a Mile and experience, and a full bar gives a skill poi
   // Milestones reached along the way pay their own Miles on top (see rewards.test.ts).
   const milestoneMiles = [...rewards.milestones.flights.slice(0, s.milestones.flights), ...rewards.milestones.passengers.slice(0, s.milestones.passengers)]
     .reduce((sum, m) => sum + m.miles, 0);
-  assert.equal(s.miles, s.flightsLanded * pr.milesPerLanding + milestoneMiles);
+  assert.equal((s.miles - milestoneMiles) * pr.landingsPerMile + s.mileLandings, s.flightsLanded);
+  assert.ok(s.mileLandings < pr.landingsPerMile);
   assert.equal(s.skillPoints * pr.xpPerSkillPoint + s.xp, s.flightsLanded * pr.xpPerLanding);
   assert.ok(s.xp < pr.xpPerSkillPoint);
+});
+
+test('landings while nobody is watching give no Miles', () => {
+  const s = newGame(18);
+  advance(s, 900, { watching: false });
+  assert.ok(s.flightsLanded > 10);
+  // Only milestone Miles (like 10 flights landed), never landing Miles.
+  const milestoneMiles = [...rewards.milestones.flights.slice(0, s.milestones.flights), ...rewards.milestones.passengers.slice(0, s.milestones.passengers)]
+    .reduce((sum, m) => sum + m.miles, 0);
+  assert.equal(s.miles, milestoneMiles);
+  assert.equal(s.mileLandings, 0);
+  assert.ok(s.skillPoints > 0, 'experience still counts');
 });
 
 test('the same seed plays out exactly the same', () => {

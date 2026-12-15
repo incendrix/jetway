@@ -146,7 +146,8 @@ export const balance = {
 
   /** What each landing gives besides money (Cory, Dec 15): a Mile and some experience. */
   progress: {
-    milesPerLanding: 1,
+    /** Watched landings for 1 Mile. Landings while away give none (for now). */
+    landingsPerMile: 10,
     xpPerLanding: 1,
     /** Experience for one skill point, so about one every 10 flights. */
     xpPerSkillPoint: 10,

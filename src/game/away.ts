@@ -13,7 +13,7 @@
  *     │  so people and planes have really moved on ─────────▶ 10 min
  *     │
  *     └─ the other 1 h 50 min pay at the rate those 10 minutes
- *        earned (cash, flights, passengers, Miles, experience)
+ *        earned (cash, flights, passengers, experience)
  *
  * Playing all 2 hours with the real rules would be exact but slow on a
  * phone. Ten minutes is enough to measure how fast this airport earns.
@@ -68,9 +68,9 @@ export function creditAway(state: GameState, awaySeconds: number): AwayReport {
     state.cash += (mid.cash - before.cash) * scale;
     state.flightsLanded += flights;
     state.passengersServed += Math.round((mid.passengers - before.passengers) * scale);
-    // Every landing gives a Mile and experience, the same as while you watch.
+    // Landings while away give experience but no landing Miles (those need
+    // you watching). Milestones reached while away still pay their Miles.
     const pr = balance.progress;
-    state.miles += flights * pr.milesPerLanding;
     state.xp += flights * pr.xpPerLanding;
     while (state.xp >= pr.xpPerSkillPoint) {
       state.xp -= pr.xpPerSkillPoint;

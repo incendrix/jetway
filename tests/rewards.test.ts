@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { balance } from '../src/data/balance.ts';
 import { rewards } from '../src/data/rewards.ts';
 import { creditAway, markSeen, welcomeBack } from '../src/game/away.ts';
 import { claimDaily, dailyAvailable, dailyStartsIn, localDate, todaysReward } from '../src/game/daily.ts';
@@ -94,12 +95,20 @@ test('long absences pay about what the same time of play would (without the on-t
   assert.ok(ratio > 0.8 && ratio < 1.2, `away paid ${report.cash.toFixed(0)}, an hour of play paid ${playedCash.toFixed(0)}`);
 });
 
-test('away flights give Miles and experience like landings do', () => {
+test('away flights give experience, and Miles only from milestones', () => {
   const s = warmedUp(7, 20);
+  const xp = (st: GameState) => st.skillPoints * balance.progress.xpPerSkillPoint + st.xp;
+  const flightsBefore = s.milestones.flights;
+  const passengersBefore = s.milestones.passengers;
+  const xpBefore = xp(s);
   const report = creditAway(s, HOUR);
   assert.ok(report.flights > 0);
-  // At least a Mile a flight; milestones reached while away can add more.
-  assert.ok(report.miles >= report.flights, `${report.miles} Miles for ${report.flights} flights`);
+  assert.equal(xp(s) - xpBefore, report.flights * balance.progress.xpPerLanding);
+  // Landing Miles need you watching, so every away Mile is from a milestone reached while away.
+  const milestoneMiles =
+    rewards.milestones.flights.slice(flightsBefore, s.milestones.flights).reduce((sum, m) => sum + m.miles, 0) +
+    rewards.milestones.passengers.slice(passengersBefore, s.milestones.passengers).reduce((sum, m) => sum + m.miles, 0);
+  assert.equal(report.miles, milestoneMiles);
 });
 
 /* ---------- Daily login reward ---------- */
