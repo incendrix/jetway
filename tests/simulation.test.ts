@@ -142,6 +142,32 @@ test('zones are called in order, back of the plane first', () => {
   assert.equal(zoneOf(back, stats), 0);
 });
 
+test('every zone box is filled before zone 1 is called, and boxes empty one at a time', () => {
+  const s = newGame(12);
+  setLevel(s, 'planeRows', 5);
+  setLevel(s, 'zones', 1);
+  const stats = computeStats(s);
+  let called = 0;
+  let checked = 0;
+  play(s, 900, (st) => {
+    const mine = st.passengers.filter((p) => p.flight === st.plane.flight);
+    if (st.plane.phase === 'boarding' && called === 0 && st.plane.zonesCalled === 1) {
+      // When zone 1 is called, zone 2's people are already standing in their box.
+      const zone2 = mine.filter((p) => zoneOf(p, stats) === 1);
+      const boxed = zone2.filter((p) => ['zoneBox', 'toZone'].includes(p.stage));
+      const reachedWaiting = zone2.filter((p) => ['waiting', 'outsideWaiting', 'toZone', 'zoneBox'].includes(p.stage));
+      assert.equal(boxed.length, reachedWaiting.length, 'someone in zone 2 was still milling in the waiting area');
+      if (boxed.length > 0) checked++;
+    }
+    called = st.plane.phase === 'boarding' ? st.plane.zonesCalled : 0;
+    // Nobody leaves a box before their zone is called.
+    for (const p of mine) {
+      if (p.stage === 'toGate') assert.ok(zoneOf(p, stats) < st.plane.zonesCalled, 'left the box too early');
+    }
+  });
+  assert.ok(checked > 0, 'zone 2 should have people waiting in its box when zone 1 is called');
+});
+
 test('back to front: each passenger heads for a row in front of the one ahead, within a sweep', () => {
   const s = newGame(8);
   setLevel(s, 'planeRows', 5);

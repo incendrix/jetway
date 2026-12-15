@@ -13,7 +13,8 @@
  *   toSecurity ─▶ securityQueue ─▶ scanning ─┐
  *        └──── (fast pass) ─▶ bypass ────────┴▶ toWaiting ─▶ waiting
  *                                     (room full: outsideWaiting until there's space)
- *   waiting ─(their zone is called)▶ toGate ─▶ gateLine ─▶ gateScan ─▶ cabin ─▶ seated
+ *   waiting ─(their flight is at the gate)▶ toZone ─▶ zoneBox
+ *   zoneBox ─(zone called, one at a time)▶ toGate ─▶ gateLine ─▶ gateScan ─▶ cabin ─▶ seated
  *
  * Inside the cabin a passenger walks, stows a bag, waits for a neighbor to
  * stand up, then sits and buckles. While they do any of that they block the
@@ -34,6 +35,8 @@ export type Stage =
   | 'toWaiting'
   | 'waiting'
   | 'outsideWaiting'
+  | 'toZone'
+  | 'zoneBox'
   | 'toGate'
   | 'gateLine'
   | 'gateScan'
@@ -91,6 +94,8 @@ export interface Plane {
   timer: number;
   /** How many zones have been called so far this boarding. */
   zonesCalled: number;
+  /** Seconds until the gate agent lets the next person out of a zone box. */
+  releaseTimer: number;
   /** Passenger id in each seat, or null while it's empty. */
   seats: (number | null)[];
   /** Game time when boarding started, and when it should finish to be on time. */
@@ -134,7 +139,7 @@ export interface Tweaks {
 
 export interface GameState {
   /** Bumped whenever the shape of this data changes, so old saves can be handled. */
-  version: 3;
+  version: 4;
   /** Seed for the game's own random numbers (see rng.ts). */
   rng: number;
   /** Total game seconds played. */
@@ -170,7 +175,7 @@ export function newGame(seed = newSeed()): GameState {
   const levels: Record<string, number> = {};
   for (const u of upgrades) levels[u.id] = 0;
   return {
-    version: 3,
+    version: 4,
     rng: seed,
     time: 0,
     cash: 0,
@@ -191,6 +196,7 @@ export function newGame(seed = newSeed()): GameState {
       flight: 1,
       timer: balance.gate.turnaroundSeconds,
       zonesCalled: 0,
+      releaseTimer: 0,
       seats: Array(baseStats.planeRows * balance.plane.seatsPerRow).fill(null),
       boardingStartedAt: 0,
       scheduledDeparture: 0,
@@ -214,7 +220,7 @@ export function newGame(seed = newSeed()): GameState {
 
 /* ---------- Saving and loading ---------- */
 
-const SAVE_KEY = 'jetway-save-v3';
+const SAVE_KEY = 'jetway-save-v4';
 
 /** Save to the browser's own storage (localStorage), on this device only. */
 export function saveGame(state: GameState): void {
@@ -231,8 +237,8 @@ export function loadGame(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return newGame();
     const data = JSON.parse(raw) as GameState;
-    // The upgrade list changed shape in version 3, so older saves start over.
-    if (data.version !== 3) return newGame();
+    // Version 4 added zone boxes at the gate, so older saves start over.
+    if (data.version !== 4) return newGame();
     // Upgrades added since this save start at level 0.
     for (const u of upgrades) data.levels[u.id] ??= 0;
     return data;
@@ -246,6 +252,7 @@ export function deleteSave(): void {
     localStorage.removeItem(SAVE_KEY);
     localStorage.removeItem('jetway-save-v1'); // older saves
     localStorage.removeItem('jetway-save-v2');
+    localStorage.removeItem('jetway-save-v3');
   } catch {
     // Nothing saved, or storage is switched off. Either way, nothing to delete.
   }

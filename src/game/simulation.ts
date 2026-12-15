@@ -214,6 +214,9 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
         setStage(p, 'outsideWaiting'); // let in below if there's room
         state.waitingQueue.push(p.id);
         break;
+      case 'toZone':
+        if (countDown(p, dt)) setStage(p, 'zoneBox');
+        break;
       case 'toGate':
         if (countDown(p, dt)) joinGateLine(state, p, s, byId);
         break;
@@ -245,7 +248,7 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
   // Everyone inside spends a little money (drawn as a soft glow, not money pops).
   let income = 0;
   for (const p of state.passengers) {
-    if (p.stage === 'waiting') income += balance.tiers[p.tier].waitingPerSecond * dt;
+    if (p.stage === 'waiting' || p.stage === 'zoneBox') income += balance.tiers[p.tier].waitingPerSecond * dt;
   }
   if (income > 0) earn(state, income * s.waitingIncomeMult * state.tweaks.income, 'waiting');
 }
@@ -305,6 +308,18 @@ function lineUpBackToFront(state: GameState, called: Passenger[], rows: number):
 function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byId: Map<number, Passenger>): void {
   const plane = state.plane;
 
+  // As soon as their plane is at the gate, people for this flight leave the
+  // waiting area and stand in their zone's box, so every box is full before
+  // zone 1 is called. Anyone who arrives later goes straight to their box.
+  if (plane.phase !== 'flying') {
+    for (const p of state.passengers) {
+      if (p.flight !== plane.flight || (p.stage !== 'waiting' && p.stage !== 'outsideWaiting')) continue;
+      if (p.stage === 'outsideWaiting') state.waitingQueue = state.waitingQueue.filter((id) => id !== p.id);
+      setStage(p, 'toZone', balance.walk.waitingToZone);
+      if (s.backToFront >= 1 && zoneOf(p, s) < plane.zonesCalled) lineUpBackToFront(state, [p], s.planeRows);
+    }
+  }
+
   if (plane.phase === 'turnaround') {
     plane.timer -= dt;
     if (plane.timer <= 0) startBoarding(state, s);
@@ -317,27 +332,39 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
     return;
   }
 
-  // Boarding. Call the next zone once the line at the gate is nearly empty.
-  if (plane.zonesCalled < s.zones) {
-    const stillComing = state.passengers.filter(
-      (p) => p.flight === plane.flight && (p.stage === 'toGate' || p.stage === 'gateLine'),
-    ).length;
-    if (plane.zonesCalled === 0 || stillComing < balance.gate.nextZoneWhenLineBelow) plane.zonesCalled += 1;
-  }
+  const g = balance.gate;
+  const mine = state.passengers.filter((p) => p.flight === plane.flight);
+  const inBox = (z: number) => mine.filter((p) => p.stage === 'zoneBox' && zoneOf(p, s) === z);
 
-  // Everyone in a called zone heads to the gate, including anyone who
-  // reaches the waiting area late. The random extra seconds mean they reach
-  // the gate in a random order: that's "random order inside a zone".
-  const called: Passenger[] = [];
-  for (const p of state.passengers) {
-    if ((p.stage !== 'waiting' && p.stage !== 'outsideWaiting') || p.flight !== plane.flight) continue;
-    if (zoneOf(p, s) < plane.zonesCalled) {
-      if (p.stage === 'outsideWaiting') state.waitingQueue = state.waitingQueue.filter((id) => id !== p.id);
-      setStage(p, 'toGate', balance.walk.waitingToGate + random(state) * balance.walk.toGateStagger);
-      called.push(p);
+  // Call zone 1 once everyone who has reached the waiting area is in their
+  // box. After that, call the next zone when the current zone's box is down
+  // to its last few people.
+  if (plane.zonesCalled < s.zones) {
+    if (plane.zonesCalled === 0) {
+      const settled = !mine.some((p) => p.stage === 'toZone') && mine.some((p) => p.stage === 'zoneBox');
+      if (settled) callZone(state, s, plane, mine);
+    } else if (inBox(plane.zonesCalled - 1).length <= g.nextZoneWhenBoxDownTo) {
+      callZone(state, s, plane, mine);
     }
   }
-  if (called.length > 0 && s.backToFront >= 1) lineUpBackToFront(state, called, s.planeRows);
+
+  // The agent lets people out of the called zones' boxes one at a time,
+  // earliest zone first. Inside a zone the order is random, unless
+  // "back to front inside a zone" gave everyone a place in line.
+  plane.releaseTimer -= dt;
+  if (plane.releaseTimer <= 0) {
+    for (let z = 0; z < plane.zonesCalled; z++) {
+      const box = inBox(z);
+      if (box.length === 0) continue;
+      const next =
+        s.backToFront >= 1
+          ? box.reduce((a, b) => (b.lineRank < a.lineRank ? b : a))
+          : box[Math.floor(random(state) * box.length)];
+      setStage(next, 'toGate', balance.walk.boxToLine);
+      plane.releaseTimer = g.releaseSeconds;
+      break;
+    }
+  }
 
   // The gate agent scans one boarding pass at a time. The passenger steps
   // onto the jet bridge once there's room at its start.
@@ -366,6 +393,16 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
   }
 }
 
+/** Call the next zone. With "back to front", everyone in it gets a place in line. */
+function callZone(state: GameState, s: Stats, plane: GameState['plane'], mine: Passenger[]): void {
+  const z = plane.zonesCalled;
+  plane.zonesCalled += 1;
+  if (s.backToFront >= 1) {
+    const zone = mine.filter((p) => zoneOf(p, s) === z && (p.stage === 'zoneBox' || p.stage === 'toZone'));
+    lineUpBackToFront(state, zone, s.planeRows);
+  }
+}
+
 function jetwayStartIsClear(state: GameState): boolean {
   const start = -balance.cabin.jetwayRows;
   return !state.passengers.some((p) => p.stage === 'cabin' && p.pos < start + balance.cabin.gapRows);
@@ -375,6 +412,7 @@ function startBoarding(state: GameState, s: Stats): void {
   const plane = state.plane;
   plane.phase = 'boarding';
   plane.zonesCalled = 0;
+  plane.releaseTimer = 0;
   plane.boardingStartedAt = state.time;
   plane.scheduledDeparture = state.time + scheduleSeconds(s.planeRows * balance.plane.seatsPerRow);
   state.stats.jamThisFlight = 0;

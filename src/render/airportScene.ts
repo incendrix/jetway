@@ -9,12 +9,14 @@
  * Layout, left to right (one flow, like the plan's single zoomable map):
  *
  *   entrance ─▶ check-in ─▶ security ─▶ waiting area ─▶ gate ─▶ jet bridge ─▶ plane
- *              (rope lines   (rope lines  (open floor,   (a lane per
- *               + booths)     + scanner    room limit,    boarding zone
- *                             + fast pass) line outside)  + desk)
+ *              (rope lines   (rope lines  (open floor,   (a box per zone,
+ *               + booths)     + scanner    room limit,    one line
+ *                             + fast pass) line outside)  to the desk)
  *
- * Lines are drawn in the order the rules keep them, and walkers head for
- * the back of the line, so nobody appears to jump to the front.
+ * Lines are drawn in the order the rules keep them. Rope lanes open one at
+ * a time as a line grows; newcomers walk in through the open end of the
+ * bottom lane, and people move up along the lanes, so nobody cuts across a
+ * rope or appears to jump to the front.
  *
  * Everything is drawn in a fixed 2060 × 760 "world". The camera scales it
  * to fit the screen; pinch or scroll to zoom, drag to pan, double-tap to
@@ -93,23 +95,50 @@ function serpentSlot(q: Serpent, k: number): Point {
   return pt(q.head.x - step * q.spacing, q.head.y + lane * q.laneGap);
 }
 
-/** Draws the ropes between the lanes of a snaking queue. */
-function drawRopes(f: Graphics, q: Serpent): void {
+/**
+ * A point part way between two slots, so someone moving up the line follows
+ * the lanes and turns at the end of each one instead of cutting across.
+ */
+function serpentAt(q: Serpent, d: number): Point {
+  const k = Math.max(0, d);
+  const a = serpentSlot(q, Math.floor(k));
+  const b = serpentSlot(q, Math.floor(k) + 1);
+  const t = k - Math.floor(k);
+  return pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+}
+
+/** How many lanes are roped open: just enough for everyone in or heading to the line. */
+function openLanes(q: Serpent, people: number): number {
+  return Math.max(1, Math.min(q.lanes, Math.floor(people / q.perLane) + 1));
+}
+
+/**
+ * The way into the line for someone joining at slot k: up from below the
+ * ropes, into the open end of the bottom lane, then along it to their spot.
+ */
+function joinRoute(q: Serpent, k: number): Point[] {
+  const lane = Math.floor(k / q.perLane);
+  const end = serpentSlot(q, lane * q.perLane + q.perLane - 1);
+  return [pt(end.x, end.y + q.laneGap), end, serpentSlot(q, k)];
+}
+
+/** Draws the ropes for the open lanes of a snaking queue, with the way in left open at the bottom. */
+function drawRopes(f: Graphics, q: Serpent, open: number): void {
   const right = q.head.x + q.spacing * 0.7;
   const left = q.head.x - (q.perLane - 1) * q.spacing - q.spacing * 0.7;
   const top = q.head.y - q.laneGap / 2;
+  const gap = q.spacing * 1.2;
   const rope = { width: 1.2, color: C.rope };
   f.moveTo(left, top).lineTo(right, top).stroke(rope);
-  for (let lane = 0; lane < q.lanes - 1; lane++) {
+  for (let lane = 0; lane < open; lane++) {
     const y = top + (lane + 1) * q.laneGap;
-    // The turn is open at the left end after an even lane and at the right end after an odd one.
-    if (lane % 2 === 0) f.moveTo(left + q.spacing * 1.2, y).lineTo(right, y);
-    else f.moveTo(left, y).lineTo(right - q.spacing * 1.2, y);
+    // Below each lane, the rope is open at that lane's far end: a turn into
+    // the next lane, or for the bottom lane, the way in.
+    if (lane % 2 === 0) f.moveTo(left + gap, y).lineTo(right, y);
+    else f.moveTo(left, y).lineTo(right - gap, y);
     f.stroke(rope);
   }
-  f.moveTo(left, top + q.lanes * q.laneGap).lineTo(right, top + q.lanes * q.laneGap).stroke(rope);
-  // Posts at the corners.
-  for (let lane = 0; lane <= q.lanes; lane++) {
+  for (let lane = 0; lane <= open; lane++) {
     const y = top + lane * q.laneGap;
     f.circle(left, y, 2).circle(right, y, 2).fill(C.rope);
   }
@@ -137,26 +166,40 @@ const WAITING_DOOR = pt(WAITING.x + 6, MID_Y);
 /** People who find the waiting area full wait in a column beside its door. */
 const OUTSIDE_LINE: Serpent = { head: pt(762, 360), perLane: 1, spacing: 0, laneGap: 0, lanes: 0 };
 const GATE = { x: 1090, y: 170, w: 360, h: 420 };
-const LANE_HEAD_X = 1395;
-const LANE_LEFT_X = 1115;
 const GATE_DESK = pt(1425, MID_Y);
+/** The one line to the desk runs left from here. */
+const DESK_LINE_HEAD = pt(1398, MID_Y);
+const DESK_LINE_PER_ROW = 11;
+const BOX_CELL = 13;
+const BOX_COLUMNS = 4;
+const BOX_TOP = GATE.y + 44;
 const JETWAY_START_X = 1445;
 const DOOR_X = 1570;
 const ROW_PX = 48;
 const AISLE_Y = MID_Y;
 const SEAT_Y = [332, 356, 404, 428]; // window, aisle | aisle, window
 
-/** The y of the middle of each zone's lane at the gate. Zone 1 is on top. */
-function laneY(zone: number, zones: number): number {
-  const gap = Math.min(64, (GATE.h - 90) / zones);
-  return MID_Y + (zone - (zones - 1) / 2) * gap;
+/**
+ * Zone boxes sit in a row above the desk line, zone 1 nearest the desk.
+ * Each box has a spot for every seat in its zone.
+ */
+function boxRect(zone: number, capacity: number): { x: number; y: number; w: number; h: number } {
+  const w = BOX_COLUMNS * BOX_CELL + 12;
+  const h = Math.ceil(capacity / BOX_COLUMNS) * BOX_CELL + 12;
+  return { x: GATE_DESK.x - 18 - (zone + 1) * (w + 16), y: BOX_TOP, w, h };
 }
 
-/** A spot in a zone's lane at the gate. Two rows of people per lane. */
-function laneSlot(zone: number, zones: number, k: number): Point {
-  const perRow = Math.floor((LANE_HEAD_X - LANE_LEFT_X) / 14);
-  const row = Math.floor(k / perRow) % 2;
-  return pt(LANE_HEAD_X - (k % perRow) * 14, laneY(zone, zones) + (row === 0 ? -6 : 8));
+function boxSpot(zone: number, capacity: number, cell: number): Point {
+  const r = boxRect(zone, capacity);
+  return pt(r.x + 6 + BOX_CELL / 2 + (cell % BOX_COLUMNS) * BOX_CELL, r.y + 6 + BOX_CELL / 2 + Math.floor(cell / BOX_COLUMNS) * BOX_CELL);
+}
+
+/** A spot in the one line to the desk. It folds back in a second row if it gets long. */
+function deskSlot(k: number): Point {
+  const row = Math.floor(k / DESK_LINE_PER_ROW);
+  const i = k % DESK_LINE_PER_ROW;
+  const step = row % 2 === 0 ? i : DESK_LINE_PER_ROW - 1 - i;
+  return pt(DESK_LINE_HEAD.x - step * 14, DESK_LINE_HEAD.y + row * 16);
 }
 
 /** A slot in the column of people waiting outside the waiting area. */
@@ -178,10 +221,12 @@ function seatPoint(seat: number): Point {
 /** What the drawing needs to know about every line this frame. */
 interface Lines {
   index: Map<number, number>; // each person's place in their own line
-  lane: number[]; // how many people stand in each zone's lane at the gate
+  cell: Map<number, number>; // each person's spot in their zone's box
+  capacity: number; // spots in each zone box
   stats: Stats;
   checkin: number; // people in the check-in line
   security: number; // people in the security line
+  deskLine: number; // people in the line to the gate desk
 }
 
 /** A steady pseudo-random number from 0 to 1 for a passenger id, so each one mills in its own spot. */
@@ -204,6 +249,8 @@ export class AirportScene {
   private lastZones = -1;
   /** Where each passenger's current walk began. */
   private walk = new Map<number, { stage: Passenger['stage']; from: Point }>();
+  /** Each person's place along a snaking line, moving up toward the front. */
+  private queueAt = new Map<number, number>();
 
   private cash = label('$0', 26, C.cash, 'bold');
   private flights = label('', 13, C.dim);
@@ -258,21 +305,20 @@ export class AirportScene {
     area(WAITING, 'Waiting area');
     area(GATE, 'Gate 1');
 
-    // Check-in: rope lines and the booths (owned ones solid, the rest as outlines).
-    drawRopes(f, CHECKIN_LINE);
+    // Check-in booths: owned ones solid, the rest as outlines. (The rope lines are drawn each frame.)
     BOOTH_Y.forEach((y, i) => {
       const owned = i < booths;
       f.roundRect(BOOTH_X - 13, y - 14, 26, 28, 5)
         .fill({ color: owned ? 0x1d2c38 : C.panel })
         .stroke({ width: 1.3, color: owned ? C.line : C.dimLine });
     });
-    // The side path for people who checked in online.
-    f.moveTo(CHECKIN.x + 14, PASS_PATH_Y).lineTo(CHECKIN.x + CHECKIN.w - 14, PASS_PATH_Y)
-      .stroke({ width: 1, color: C.dimLine });
-    text('checked in online', CHECKIN.x + 18, PASS_PATH_Y + 8, 11);
+    // A roped lane along the wall for people who checked in online.
+    f.moveTo(CHECKIN.x + 14, PASS_PATH_Y - 11).lineTo(CHECKIN.x + CHECKIN.w, PASS_PATH_Y - 11)
+      .moveTo(CHECKIN.x + 34, PASS_PATH_Y + 11).lineTo(CHECKIN.x + CHECKIN.w, PASS_PATH_Y + 11)
+      .stroke({ width: 1.2, color: C.rope });
+    text('checked in online', CHECKIN.x + 40, PASS_PATH_Y + 14, 11);
 
-    // Security: rope lines, the scanner and the fast-pass lane.
-    drawRopes(f, SECURITY_LINE);
+    // Security: the scanner and the fast-pass lane.
     f.roundRect(SCANNER.x - 16, SCANNER.y - 22, 32, 44, 6).fill(0x1d2c38).stroke({ width: 1.3, color: C.line });
     f.moveTo(BYPASS_START.x, BYPASS_Y - 13).lineTo(BYPASS_END.x, BYPASS_Y - 13)
       .moveTo(BYPASS_START.x, BYPASS_Y + 13).lineTo(BYPASS_END.x, BYPASS_Y + 13)
@@ -282,14 +328,16 @@ export class AirportScene {
     // The waiting area's door, with room for a line outside it.
     f.moveTo(WAITING.x, MID_Y - 18).lineTo(WAITING.x, MID_Y + 18).stroke({ width: 4, color: C.floor });
 
-    // Gate: one lane per boarding zone, all leading to the desk.
+    // Gate: a box for each boarding zone (zone 1 nearest the desk), then one line to the desk.
+    const capacity = Math.ceil((rows * balance.plane.seatsPerRow) / zones);
     for (let z = 0; z < zones; z++) {
-      const y = laneY(z, zones);
-      f.roundRect(LANE_LEFT_X - 10, y - 15, LANE_HEAD_X - LANE_LEFT_X + 22, 30, 8)
-        .stroke({ width: 1, color: C.rope });
-      f.moveTo(LANE_HEAD_X + 12, y).lineTo(GATE_DESK.x - 8, GATE_DESK.y).stroke({ width: 1, color: C.rope, alpha: 0.6 });
-      text(zones > 1 ? `Zone ${z + 1}` : 'Boarding line', LANE_LEFT_X - 6, y - 32, 12);
+      const r = boxRect(z, capacity);
+      f.roundRect(r.x, r.y, r.w, r.h, 6).stroke({ width: 1.2, color: C.rope });
+      text(zones > 1 ? `Zone ${z + 1}` : 'Boarding', r.x, r.y - 18, 12);
     }
+    const lineEnd = deskSlot(DESK_LINE_PER_ROW - 1);
+    // A rope along the bottom of the desk line; people step in from the boxes above.
+    f.moveTo(lineEnd.x - 10, MID_Y + 10).lineTo(DESK_LINE_HEAD.x + 10, MID_Y + 10).stroke({ width: 1, color: C.rope });
     f.roundRect(GATE_DESK.x - 12, GATE_DESK.y - 34, 24, 18, 4).fill(0x1d2c38).stroke({ width: 1.2, color: C.line });
     text('desk', GATE_DESK.x - 13, GATE_DESK.y - 52, 11);
 
@@ -338,30 +386,35 @@ export class AirportScene {
   /* ---------- Passengers ---------- */
 
   /** Where the rules say a passenger is, in world coordinates. */
-  private target(p: Passenger, state: GameState, at: Lines, from: Point): Point {
+  private target(p: Passenger, state: GameState, at: Lines, from: Point, frameSeconds: number): Point {
     const progress = p.duration > 0 ? 1 - Math.max(0, p.timer) / p.duration : 1;
     const k = at.index.get(p.id) ?? 0;
+    // Served people step up to the booth, scanner or desk in the first moments of being served.
+    const quick = Math.min(1, progress * 4);
     switch (p.stage) {
       case 'toCheckin':
-        // Walk in and join the back of the check-in line (or head for the side path).
+        // Online boarding-pass holders head for their roped lane; everyone else joins the back of the line.
         return p.boardingPass
-          ? along([ENTRANCE, CHECKIN_DOOR], progress)
-          : along([ENTRANCE, CHECKIN_DOOR, serpentSlot(CHECKIN_LINE, at.checkin)], progress);
+          ? along([ENTRANCE, CHECKIN_DOOR, pt(CHECKIN_DOOR.x, PASS_PATH_Y)], progress)
+          : along([ENTRANCE, CHECKIN_DOOR, ...joinRoute(CHECKIN_LINE, at.checkin)], progress);
       case 'checkinQueue':
-        return serpentSlot(CHECKIN_LINE, k);
-      case 'checkin':
-        return pt(BOOTH_X - 22, BOOTH_Y[p.booth] ?? BOOTH_Y[0]);
+        return serpentAt(CHECKIN_LINE, this.queueSpot(p.id, k, frameSeconds));
+      case 'checkin': {
+        const booth = pt(BOOTH_X - 22, BOOTH_Y[p.booth] ?? BOOTH_Y[0]);
+        return along([from, pt(CHECKIN_LINE.head.x + 18, CHECKIN_LINE.head.y), booth], quick);
+      }
       case 'toSecurity': {
-        const end = p.fastPass ? BYPASS_START : serpentSlot(SECURITY_LINE, at.security);
+        const join = p.fastPass ? [BYPASS_START] : joinRoute(SECURITY_LINE, at.security);
+        const below = pt(SECURITY.x + 12, p.fastPass ? BYPASS_Y : join[0].y);
         const route = p.boardingPass
-          ? [from, pt(CHECKIN_DOOR.x, PASS_PATH_Y), pt(SECURITY.x + 10, PASS_PATH_Y)]
-          : [from, pt(BOOTH_X + 30, from.y), pt(SECURITY.x + 10, MID_Y)];
-        return along([...route, end], progress);
+          ? [from, pt(SECURITY.x - 10, PASS_PATH_Y), below]
+          : [from, pt(BOOTH_X + 30, from.y), pt(BOOTH_X + 30, below.y), below];
+        return along([...route, ...join], progress);
       }
       case 'securityQueue':
-        return serpentSlot(SECURITY_LINE, k);
+        return serpentAt(SECURITY_LINE, this.queueSpot(p.id, k, frameSeconds));
       case 'scanning':
-        return SCANNER;
+        return along([from, SCANNER], quick);
       case 'bypass':
         return along([BYPASS_START, BYPASS_END], progress);
       case 'toWaiting':
@@ -370,14 +423,19 @@ export class AirportScene {
         return this.millSpot(p.id);
       case 'outsideWaiting':
         return outsideSlot(k);
+      case 'toZone':
+      case 'zoneBox': {
+        const spot = boxSpot(zoneOf(p, at.stats), at.capacity, at.cell.get(p.id) ?? 0);
+        return p.stage === 'toZone' ? along([from, spot], progress) : spot;
+      }
       case 'toGate': {
-        const zone = zoneOf(p, at.stats);
-        return along([from, laneSlot(zone, at.stats.zones, at.lane[zone] ?? 0)], progress);
+        const tail = deskSlot(at.deskLine);
+        return along([from, pt(from.x, tail.y - 22), pt(tail.x, tail.y - 22), tail], progress);
       }
       case 'gateLine':
-        return laneSlot(zoneOf(p, at.stats), at.stats.zones, k);
+        return deskSlot(k);
       case 'gateScan':
-        return pt(GATE_DESK.x, GATE_DESK.y);
+        return along([from, GATE_DESK], quick);
       case 'cabin':
         return pt(cabinX(p.pos), AISLE_Y);
       case 'seated': {
@@ -389,6 +447,17 @@ export class AirportScene {
         return seatPoint(p.seat);
       }
     }
+  }
+
+  /**
+   * Someone's place along a snaking line, moved up a little each frame
+   * toward the spot the rules give them, so they walk the lanes in order.
+   */
+  private queueSpot(id: number, k: number, frameSeconds: number): number {
+    const d = this.queueAt.get(id) ?? k;
+    const next = d > k ? Math.max(k, d - 7 * frameSeconds) : k;
+    this.queueAt.set(id, next);
+    return next;
   }
 
   /** A spot on the waiting area's open floor that drifts slowly, so people mill about. */
@@ -407,23 +476,38 @@ export class AirportScene {
     state.checkinQueue.forEach((id, i) => index.set(id, i));
     state.securityQueue.forEach((id, i) => index.set(id, i));
     state.waitingQueue.forEach((id, i) => index.set(id, i));
-    const byId = new Map(state.passengers.map((p) => [p.id, p]));
-    const lane: number[] = [];
-    for (const id of state.gateLine) {
-      const p = byId.get(id);
-      if (!p) continue;
+    state.gateLine.forEach((id, i) => index.set(id, i));
+
+    // Every seat in a zone has its own spot in that zone's box.
+    const cell = new Map<number, number>();
+    const capacity = Math.ceil((stats.planeRows * balance.plane.seatsPerRow) / stats.zones);
+    const flight = state.passengers
+      .filter((p) => p.flight === state.plane.flight)
+      .sort((a, b) => a.seat - b.seat);
+    const used: number[] = [];
+    for (const p of flight) {
       const z = zoneOf(p, stats);
-      index.set(id, lane[z] ?? 0);
-      lane[z] = (lane[z] ?? 0) + 1;
+      cell.set(p.id, used[z] ?? 0);
+      used[z] = (used[z] ?? 0) + 1;
     }
+
+    const heading = (stage: Passenger['stage'], skip: (p: Passenger) => boolean) =>
+      state.passengers.filter((p) => p.stage === stage && !skip(p)).length;
     const lines: Lines = {
       index,
-      lane,
+      cell,
+      capacity,
       stats,
       checkin: state.checkinQueue.length,
       security: state.securityQueue.length,
+      deskLine: state.gateLine.length,
     };
 
+    // The rope lines open lane by lane as the line grows.
+    drawRopes(g, CHECKIN_LINE, openLanes(CHECKIN_LINE, lines.checkin + heading('toCheckin', (p) => p.boardingPass)));
+    drawRopes(g, SECURITY_LINE, openLanes(SECURITY_LINE, lines.security + heading('toSecurity', (p) => p.fastPass)));
+
+    const byIdStage = new Map(state.passengers.map((p) => [p.id, p.stage]));
     const ease = 1 - Math.exp(-14 * frameSeconds);
     const alive = new Set<number>();
     const flying = state.plane.phase === 'flying';
@@ -436,10 +520,12 @@ export class AirportScene {
       if (!was || was.stage !== p.stage) this.walk.set(p.id, { stage: p.stage, from: shownNow ? { ...shownNow } : ENTRANCE });
       const from = this.walk.get(p.id)!.from;
 
-      const to = this.target(p, state, lines, from);
+      const to = this.target(p, state, lines, from, frameSeconds);
       const at = shownNow ?? { ...to };
-      // Seats and the aisle snap closer so jams read exactly; the terminal glides.
-      const e = p.stage === 'cabin' ? Math.max(ease, 0.5) : ease;
+      // Seats, the aisle and the lines snap closer so jams and queues read
+      // exactly (nobody cuts across a rope); the open floor glides.
+      const exact = p.stage === 'cabin' || p.stage === 'checkinQueue' || p.stage === 'securityQueue' || p.stage.startsWith('to');
+      const e = exact ? Math.max(ease, 0.6) : ease;
       at.x += (to.x - at.x) * e;
       at.y += (to.y - at.y) * e;
       this.shown.set(p.id, at);
@@ -455,13 +541,19 @@ export class AirportScene {
 
       g.circle(at.x, at.y, 6).fill({ color, alpha });
 
-      // Fast pass: a ring that sits on top of the dot and spins while it's working.
+      // Fast pass: a ring around the dot that slowly fades in and out.
       if (p.fastPass) {
-        g.circle(at.x, at.y, 9.5).stroke({ width: 1.3, color: C.ring, alpha: 0.6 * alpha });
-        if (p.stage === 'bypass' || p.stage === 'toSecurity') {
-          const a = this.clock * 6;
-          g.arc(at.x, at.y, 9.5, a, a + 1.6).stroke({ width: 2.4, color: C.ring, alpha });
-        }
+        const fade = 0.2 + 0.6 * (0.5 + 0.5 * Math.sin(this.clock * 1.6 + p.id));
+        g.circle(at.x, at.y, 9.5).stroke({ width: 1.4, color: C.ring, alpha: fade * alpha });
+      }
+      // Being served (booth, scanner, desk, stowing a bag): a small bar beside the dot fills up.
+      const served =
+        p.stage === 'checkin' || p.stage === 'scanning' || p.stage === 'gateScan' ||
+        (p.stage === 'cabin' && p.cabinPhase === 'stowing');
+      if (served && p.duration > 0) {
+        const done = Math.min(1, 1 - p.timer / p.duration);
+        g.rect(at.x + 10, at.y - 7, 3, 14).fill({ color: C.dimLine });
+        g.rect(at.x + 10, at.y + 7 - 14 * done, 3, 14 * done).fill({ color: C.cash });
       }
       // A carry-on bag is the only marker: a yellow square at their side, lifted overhead while stowing.
       if (p.carryOn && p.stage !== 'seated') {
@@ -476,6 +568,11 @@ export class AirportScene {
 
     for (const id of this.shown.keys()) if (!alive.has(id)) this.shown.delete(id);
     for (const id of this.walk.keys()) if (!alive.has(id)) this.walk.delete(id);
+    for (const [id, d] of this.queueAt) {
+      const p = byIdStage.get(id);
+      if (p !== 'checkinQueue' && p !== 'securityQueue') this.queueAt.delete(id);
+      else if (d < 0) this.queueAt.delete(id);
+    }
   }
 
   /* ---------- Text on top of the screen (doesn't zoom) ---------- */

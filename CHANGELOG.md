@@ -2,6 +2,15 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.3.1 · 2026-12-15 · Zone boxes and rope lines that hold
+
+- Zone boxes: as soon as the plane is at the gate, everyone for that flight walks from the waiting area to their zone's box, so every box is full before zone 1 is called. Boxes are compact, with a spot for each seat, zone 1 nearest the desk.
+- The gate agent lets people out of the called zone's box one at a time into a single line to the desk. The next zone is called when the current box is down to its last two. (From the layout picks.)
+- Rope lines open one lane at a time as the line grows. Newcomers walk in through the open end of the bottom lane, and people move up along the lanes, so nobody walks through a rope. Why: people were cutting across the ropes.
+- Online boarding-pass holders have a roped lane along the wall.
+- Tag rings now fade slowly in and out, and a small bar beside a dot fills while it's being served (booth, scanner, desk, stowing). (From the layout picks.)
+- Saves use format v4, so old saves start fresh.
+
 ## 0.3.0 · 2026-12-15 · Playtest feedback, round 2
 
 - New Website upgrade, "More travellers": more people walk in the entrance.

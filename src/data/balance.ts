@@ -69,9 +69,10 @@ export const balance = {
     entranceToCheckin: 3,
     checkinToSecurity: 3,
     securityToWaiting: 4,
-    waitingToGate: 2.5,
-    /** Extra random seconds added when a zone is called, so people reach the gate in a random order. */
-    toGateStagger: 2,
+    /** From the waiting area to their zone box, once their flight is at the gate. */
+    waitingToZone: 2.5,
+    /** From a zone box to the back of the line at the desk. */
+    boxToLine: 1.2,
   },
 
   checkin: {
@@ -99,8 +100,10 @@ export const balance = {
     zoneStyle: 'rows' as 'rows' | 'mixed',
     /** Seconds after landing before boarding starts again (cleaning, crew swap). */
     turnaroundSeconds: 4,
-    /** The next zone is called once fewer than this many called passengers are still walking to or waiting at the gate. */
-    nextZoneWhenLineBelow: 2,
+    /** The gate agent lets one person out of the called zone's box every this many seconds. */
+    releaseSeconds: 0.5,
+    /** The next zone is called once the current zone's box is down to this many people. */
+    nextZoneWhenBoxDownTo: 2,
   },
 
   cabin: {
