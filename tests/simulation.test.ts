@@ -46,7 +46,10 @@ test('flights board, fly, land and pay', () => {
   assert.ok(s.flightsLanded >= 5, `only ${s.flightsLanded} flights landed in 10 minutes`);
   assert.ok(s.cash > 0);
   assert.ok(s.stats.earnedLanding > 0 && s.stats.earnedBags > 0 && s.stats.earnedWaiting > 0);
-  assert.equal(s.passengersServed, s.flightsLanded * 12);
+  // Planes fly full unless someone missed the boarding groups and was moved to a later plane.
+  assert.ok(s.passengersServed <= s.flightsLanded * 12);
+  assert.ok(s.passengersServed >= s.flightsLanded * 12 * 0.8, `${s.passengersServed} served on ${s.flightsLanded} flights`);
+  assert.equal(s.passengers.filter((p) => p.flight < s.plane.flight).length, 0, 'someone was left behind on an old flight');
 });
 
 test('the same seed plays out exactly the same', () => {

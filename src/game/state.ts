@@ -98,7 +98,9 @@ export interface Plane {
   releaseTimer: number;
   /** Passenger id in each seat, or null while it's empty. */
   seats: (number | null)[];
-  /** Game time when boarding started, and when it should finish to be on time. */
+  /** Game time when the plane was ready at the gate and the zone boxes started filling. */
+  atGateSince: number;
+  /** Game time when zone 1 was called, and when boarding should finish to be on time. */
   boardingStartedAt: number;
   scheduledDeparture: number;
   /** Set when the doors close: did this flight leave on time while you watched? */
@@ -118,6 +120,8 @@ export interface Stats {
   earnedLanding: number;
   earnedBags: number;
   earnedWaiting: number;
+  /** People who reached the gate after their boarding groups closed and took a later plane. */
+  rebooked: number;
 }
 
 /** Switches for systems. The dev panel flips these. */
@@ -198,6 +202,7 @@ export function newGame(seed = newSeed()): GameState {
       zonesCalled: 0,
       releaseTimer: 0,
       seats: Array(baseStats.planeRows * balance.plane.seatsPerRow).fill(null),
+      atGateSince: 0,
       boardingStartedAt: 0,
       scheduledDeparture: 0,
       onTimeBonus: false,
@@ -211,6 +216,7 @@ export function newGame(seed = newSeed()): GameState {
       earnedLanding: 0,
       earnedBags: 0,
       earnedWaiting: 0,
+      rebooked: 0,
     },
     speed: 1,
     features: { pilots: false, managers: false, research: false, tags: true },

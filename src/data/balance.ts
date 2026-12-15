@@ -104,6 +104,13 @@ export const balance = {
     releaseSeconds: 0.5,
     /** The next zone is called once the current zone's box is down to this many people. */
     nextZoneWhenBoxDownTo: 2,
+    /**
+     * Zone 1 is called once every ticket holder is in a zone box. If some are
+     * still on their way, it's called anyway after the plane has been at the
+     * gate this many seconds. After that the groups are closed: anyone late
+     * waits for the next plane.
+     */
+    maxBoxWaitSeconds: 25,
   },
 
   cabin: {
@@ -122,6 +129,8 @@ export const balance = {
   flight: {
     /** Seconds the plane spends in the air before it lands. */
     flightSeconds: 15,
+    /** Each landing also pays this much per seat on the plane, full or not (the fee by plane size). */
+    feePerSeat: 0.5,
     /** On-time target: boarding should finish within this many seconds... */
     scheduleBaseSeconds: 30,
     /** ...plus this many seconds per seat. */

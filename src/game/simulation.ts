@@ -102,7 +102,10 @@ export function scheduleSeconds(seats: number): number {
 
 /** The flights tickets are on sale for right now: [first, last]. */
 function openFlights(state: GameState): [number, number] {
-  const first = state.plane.phase === 'flying' ? state.plane.flight + 1 : state.plane.flight;
+  // Once zone 1 is called the boarding groups are closed, so tickets for
+  // this flight stop selling too.
+  const closed = state.plane.phase === 'flying' || (state.plane.phase === 'boarding' && state.plane.zonesCalled > 0);
+  const first = closed ? state.plane.flight + 1 : state.plane.flight;
   return [first, first + balance.arrivals.bookAheadFlights];
 }
 
@@ -311,18 +314,25 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
   // As soon as their plane is at the gate, people for this flight leave the
   // waiting area and stand in their zone's box, so every box is full before
   // zone 1 is called. Anyone who arrives later goes straight to their box.
+  // Once zone 1 is called, nobody else joins a group: latecomers keep
+  // waiting and take the next plane, and their seat on this one flies empty.
   if (plane.phase !== 'flying') {
+    const closed = plane.phase === 'boarding' && plane.zonesCalled > 0;
     for (const p of state.passengers) {
-      if (p.flight !== plane.flight || (p.stage !== 'waiting' && p.stage !== 'outsideWaiting')) continue;
+      if (p.flight !== plane.flight) continue;
+      if (closed) {
+        if (p.stage !== 'zoneBox' && !isBoardingOrAboard(p)) rebook(state, p, s);
+        continue;
+      }
+      if (p.stage !== 'waiting' && p.stage !== 'outsideWaiting') continue;
       if (p.stage === 'outsideWaiting') state.waitingQueue = state.waitingQueue.filter((id) => id !== p.id);
       setStage(p, 'toZone', balance.walk.waitingToZone);
-      if (s.backToFront >= 1 && zoneOf(p, s) < plane.zonesCalled) lineUpBackToFront(state, [p], s.planeRows);
     }
   }
 
   if (plane.phase === 'turnaround') {
     plane.timer -= dt;
-    if (plane.timer <= 0) startBoarding(state, s);
+    if (plane.timer <= 0) startBoarding(state);
     return;
   }
 
@@ -341,8 +351,18 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
   // to its last few people.
   if (plane.zonesCalled < s.zones) {
     if (plane.zonesCalled === 0) {
-      const settled = !mine.some((p) => p.stage === 'toZone') && mine.some((p) => p.stage === 'zoneBox');
-      if (settled) callZone(state, s, plane, mine);
+      const m = state.manifests.find((x) => x.flight === plane.flight);
+      const allSold = !m || m.unsold.length === 0;
+      const allBoxed = allSold && mine.length > 0 && mine.every((p) => p.stage === 'zoneBox');
+      const waitedLongEnough =
+        state.time - plane.atGateSince >= g.maxBoxWaitSeconds && mine.some((p) => p.stage === 'zoneBox') &&
+        !mine.some((p) => p.stage === 'toZone');
+      if (allBoxed || waitedLongEnough) {
+        callZone(state, s, plane, mine);
+        // The on-time clock starts when boarding really starts.
+        plane.boardingStartedAt = state.time;
+        plane.scheduledDeparture = state.time + scheduleSeconds(s.planeRows * balance.plane.seatsPerRow);
+      }
     } else if (inBox(plane.zonesCalled - 1).length <= g.nextZoneWhenBoxDownTo) {
       callZone(state, s, plane, mine);
     }
@@ -385,11 +405,30 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
     setStage(byId.get(state.gateLine.shift()!)!, 'gateScan', g.scanSeconds * (1 + g.crowdPenalty * crowd));
   }
 
-  // Doors close once every ticket holder for this flight is in their seat.
-  const m = state.manifests.find((x) => x.flight === plane.flight);
-  if (m && m.unsold.length === 0) {
-    const seated = state.passengers.filter((p) => p.flight === plane.flight && p.stage === 'seated').length;
-    if (seated >= m.size) depart(state, watching);
+  // Doors close once everyone in the boarding groups is in their seat.
+  if (plane.zonesCalled > 0) {
+    const group = state.passengers.filter((p) => p.flight === plane.flight && (p.stage === 'zoneBox' || isBoardingOrAboard(p)));
+    if (group.length > 0 && group.every((p) => p.stage === 'seated')) depart(state, watching);
+  }
+}
+
+/** Walking from a zone box to the desk, at the desk, or on the plane. */
+function isBoardingOrAboard(p: Passenger): boolean {
+  return p.stage === 'toZone' || p.stage === 'toGate' || p.stage === 'gateLine' || p.stage === 'gateScan' ||
+    p.stage === 'cabin' || p.stage === 'seated';
+}
+
+/** Move a latecomer to the next flight with a free seat. Their old seat flies empty. */
+function rebook(state: GameState, p: Passenger, s: Stats): void {
+  const seats = s.planeRows * balance.plane.seatsPerRow;
+  for (let f = p.flight + 1; ; f++) {
+    const m = manifestFor(state, f, seats);
+    if (m.unsold.length === 0) continue;
+    p.seat = m.unsold.splice(Math.floor(random(state) * m.unsold.length), 1)[0];
+    p.flight = f;
+    p.lineRank = 0;
+    state.stats.rebooked += 1;
+    return;
   }
 }
 
@@ -408,13 +447,14 @@ function jetwayStartIsClear(state: GameState): boolean {
   return !state.passengers.some((p) => p.stage === 'cabin' && p.pos < start + balance.cabin.gapRows);
 }
 
-function startBoarding(state: GameState, s: Stats): void {
+function startBoarding(state: GameState): void {
   const plane = state.plane;
   plane.phase = 'boarding';
   plane.zonesCalled = 0;
   plane.releaseTimer = 0;
+  plane.atGateSince = state.time;
   plane.boardingStartedAt = state.time;
-  plane.scheduledDeparture = state.time + scheduleSeconds(s.planeRows * balance.plane.seatsPerRow);
+  plane.scheduledDeparture = Number.MAX_SAFE_INTEGER; // set when zone 1 is called
   state.stats.jamThisFlight = 0;
 }
 
@@ -434,7 +474,9 @@ function depart(state: GameState, watching: boolean): void {
 function land(state: GameState, s: Stats): void {
   const plane = state.plane;
   const aboard = state.passengers.filter((p) => p.flight === plane.flight && p.stage === 'seated');
+  // Each passenger pays by tier, plus a fee for the size of the plane.
   let pay = aboard.reduce((sum, p) => sum + balance.tiers[p.tier].landingValue, 0);
+  pay += plane.seats.length * balance.flight.feePerSeat;
   if (plane.onTimeBonus) pay *= s.onTimeMult;
   pay *= state.tweaks.income;
   earn(state, pay, 'landing');

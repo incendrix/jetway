@@ -9,6 +9,9 @@ A plain-English record of what changed in Jetway, newest first. Every change tha
 - Rope lines open one lane at a time as the line grows. Newcomers walk in through the open end of the bottom lane, and people move up along the lanes, so nobody walks through a rope. Why: people were cutting across the ropes.
 - Online boarding-pass holders have a roped lane along the wall.
 - Tag rings now fade slowly in and out, and a small bar beside a dot fills while it's being served (booth, scanner, desk, stowing). (From the layout picks.)
+- Boarding groups close once zone 1 is called (Cory's rule): zone 1 waits until every ticket holder is in a box, or until the plane has waited 25 seconds. Anyone later keeps waiting and takes the next plane, and their seat flies empty. In the simulator about 1 in 100 passengers misses their plane with no upgrades.
+- The on-time clock starts when zone 1 is called, so it measures boarding, not waiting for latecomers.
+- A landing now pays a fee by plane size (50 cents a seat, full or not) plus each passenger. (Layout pick.)
 - Saves use format v4, so old saves start fresh.
 
 ## 0.3.0 · 2026-12-15 · Playtest feedback, round 2

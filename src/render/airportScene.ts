@@ -600,11 +600,16 @@ export class AirportScene {
       this.status.text = `Getting the plane ready for flight ${plane.flight}`;
     } else {
       const seated = state.passengers.filter((p) => p.flight === plane.flight && p.stage === 'seated').length;
-      const left = plane.scheduledDeparture - state.time;
       const zones = computeStats(state).zones;
-      const zoneText = zones > 1 ? ` · zone ${Math.min(plane.zonesCalled, zones)} of ${zones} called` : '';
-      const clock = left >= 0 ? `${Math.ceil(left)}s to stay on time` : 'running late';
-      this.status.text = `Boarding flight ${plane.flight}${zoneText} · ${seated} of ${seats} seated · ${clock}`;
+      if (plane.zonesCalled === 0) {
+        const boxed = state.passengers.filter((p) => p.flight === plane.flight && p.stage === 'zoneBox').length;
+        this.status.text = `Flight ${plane.flight}: filling the zone boxes · ${boxed} of ${seats} ready`;
+      } else {
+        const left = plane.scheduledDeparture - state.time;
+        const zoneText = zones > 1 ? ` · zone ${Math.min(plane.zonesCalled, zones)} of ${zones} called` : '';
+        const clock = left >= 0 ? `${Math.ceil(left)}s to stay on time` : 'running late';
+        this.status.text = `Boarding flight ${plane.flight}${zoneText} · ${seated} of ${seats} seated · ${clock}`;
+      }
     }
     this.status.anchor.set(0.5, 1);
     this.status.position.set(w / 2, h - 38);
