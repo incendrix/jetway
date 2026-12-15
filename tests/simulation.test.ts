@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import { balance } from '../src/data/balance.ts';
 import { upgrades } from '../src/data/upgrades.ts';
 import { advance, rowOf, zoneOf } from '../src/game/simulation.ts';
-import { buy, canBuy, setLevel } from '../src/game/shop.ts';
+import { buy, canBuy, isUnlocked, setLevel } from '../src/game/shop.ts';
 import { newGame, type GameState, type Passenger } from '../src/game/state.ts';
 import { computeStats, upgradeCost } from '../src/game/stats.ts';
 
@@ -164,14 +164,15 @@ test('back to front: each passenger heads for a row in front of the one ahead, w
 });
 
 test('every upgrade on the path to the hump makes boarding faster, never slower', () => {
-  // The order a player can buy them in. Back to front needs zones first.
-  const base = { planeRows: 5, checkinBooth: 2, scanner: 10, boardingPass: 5 };
+  // The order a player can buy them in: zones need stowing speed 8, and
+  // back to front needs zones. Level 20 of stowing speed is the hump.
+  const base = { planeRows: 5, checkinBooth: 2, scanner: 30, boardingPass: 20, arrivals: 30, stowSpeed: 8 };
   const path = [
     base,
     { ...base, zones: 1 },
     { ...base, zones: 1, backToFront: 1 },
-    { ...base, zones: 1, backToFront: 1, stowSpeed: 6 },
-    { ...base, zones: 1, backToFront: 1, stowSpeed: 6, walkSpeed: 8 },
+    { ...base, zones: 1, backToFront: 1, stowSpeed: 20 },
+    { ...base, zones: 1, backToFront: 1, stowSpeed: 20, walkSpeed: 20 },
   ];
   let previous = Infinity;
   for (const levels of path) {
@@ -195,16 +196,31 @@ test('adding seats makes the jam worse, as the plan intends', () => {
 test('buying takes the cost, respects the max level and the requirements', () => {
   const s = newGame(10);
   assert.equal(buy(s, 'bagFee'), false, 'bought with no cash');
-  s.cash = 1_000_000;
+  s.cash = 1e15;
   assert.equal(canBuy(s, 'backToFront').ok, false, 'back to front needs zones first');
   const def = upgrades.find((u) => u.id === 'bagFee')!;
   const cost = upgradeCost(def, 0);
   assert.ok(buy(s, 'bagFee'));
-  assert.equal(s.cash, 1_000_000 - cost);
+  assert.equal(s.cash, 1e15 - cost);
   for (let i = 0; i < 50; i++) buy(s, 'bagFee');
   assert.equal(s.levels.bagFee, def.maxLevel);
+  assert.equal(canBuy(s, 'zones').ok, false, 'zones need stowing speed first');
+  for (let i = 0; i < 8; i++) assert.ok(buy(s, 'stowSpeed'));
   assert.ok(buy(s, 'zones'));
   assert.ok(buy(s, 'backToFront'));
+});
+
+test('only a few upgrades are open at the start, and buying opens more', () => {
+  const s = newGame(14);
+  s.cash = 1e15;
+  const open = () => upgrades.filter((u) => isUnlocked(s, u)).map((u) => u.id);
+  const start = open();
+  assert.ok(start.length >= 2 && start.length <= 4, `start with a few open, got ${start.join(', ')}`);
+  for (let i = 0; i < 3; i++) buy(s, 'bagFee');
+  assert.ok(open().includes('arrivals'), 'three bag fee levels open the website');
+  // Every upgrade can be reached by buying from what's open.
+  for (let round = 0; round < 200; round++) for (const id of open()) buy(s, id);
+  assert.equal(open().length, upgrades.length, 'every upgrade can eventually be unlocked');
 });
 
 test('changing the plane size mid-run keeps seats and tickets consistent', () => {
@@ -224,7 +240,7 @@ test('changing the plane size mid-run keeps seats and tickets consistent', () =>
 test('the on-time bonus only pays while watching', () => {
   const run = (watching: boolean) => {
     const s = newGame(12);
-    setLevel(s, 'onTime', 10);
+    setLevel(s, 'onTime', 40);
     for (let t = 0; t < 1200; t++) advance(s, 0.5, { watching });
     return s.stats.earnedLanding;
   };

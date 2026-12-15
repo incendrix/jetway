@@ -134,7 +134,7 @@ export interface Tweaks {
 
 export interface GameState {
   /** Bumped whenever the shape of this data changes, so old saves can be handled. */
-  version: 2;
+  version: 3;
   /** Seed for the game's own random numbers (see rng.ts). */
   rng: number;
   /** Total game seconds played. */
@@ -152,6 +152,8 @@ export interface GameState {
   /** Passenger ids, front of the line first. */
   checkinQueue: number[];
   securityQueue: number[];
+  /** People waiting outside a full waiting area, first to arrive first. */
+  waitingQueue: number[];
   gateLine: number[];
   /** The next free place-in-line number for "back to front" (see simulation.ts). */
   nextLineRank: number;
@@ -168,7 +170,7 @@ export function newGame(seed = newSeed()): GameState {
   const levels: Record<string, number> = {};
   for (const u of upgrades) levels[u.id] = 0;
   return {
-    version: 2,
+    version: 3,
     rng: seed,
     time: 0,
     cash: 0,
@@ -181,6 +183,7 @@ export function newGame(seed = newSeed()): GameState {
     manifests: [],
     checkinQueue: [],
     securityQueue: [],
+    waitingQueue: [],
     gateLine: [],
     nextLineRank: 0,
     plane: {
@@ -211,7 +214,7 @@ export function newGame(seed = newSeed()): GameState {
 
 /* ---------- Saving and loading ---------- */
 
-const SAVE_KEY = 'jetway-save-v2';
+const SAVE_KEY = 'jetway-save-v3';
 
 /** Save to the browser's own storage (localStorage), on this device only. */
 export function saveGame(state: GameState): void {
@@ -228,7 +231,8 @@ export function loadGame(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return newGame();
     const data = JSON.parse(raw) as GameState;
-    if (data.version !== 2) return newGame();
+    // The upgrade list changed shape in version 3, so older saves start over.
+    if (data.version !== 3) return newGame();
     // Upgrades added since this save start at level 0.
     for (const u of upgrades) data.levels[u.id] ??= 0;
     return data;
@@ -240,7 +244,8 @@ export function loadGame(): GameState {
 export function deleteSave(): void {
   try {
     localStorage.removeItem(SAVE_KEY);
-    localStorage.removeItem('jetway-save-v1'); // the starter's old save
+    localStorage.removeItem('jetway-save-v1'); // older saves
+    localStorage.removeItem('jetway-save-v2');
   } catch {
     // Nothing saved, or storage is switched off. Either way, nothing to delete.
   }

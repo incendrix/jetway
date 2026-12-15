@@ -83,3 +83,46 @@
   opacity: 0.45;
   cursor: default;
 }
+
+.up-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 8px;
+}
+
+.up-tabs button {
+  position: relative;
+  font: 600 12px system-ui, sans-serif;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid #2f3d4a;
+  background: #111a23;
+  color: #dbe6ef;
+  cursor: pointer;
+}
+
+.up-tabs button.on {
+  background: #1b3b45;
+  border-color: #2f8fa6;
+}
+
+.up-tabs button.locked {
+  color: #5c6b78;
+}
+
+/* A small green dot: something in this tab you can afford right now. */
+.up-tabs button.ready::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #5fe08a;
+}
+
+.up-lockedcard .up-title {
+  color: #5c6b78;
+}

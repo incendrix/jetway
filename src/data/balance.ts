@@ -11,17 +11,19 @@
  *
  * Good first experiments:
  *   - Make cabin.stowSeconds bigger and watch the jet bridge back up.
- *   - Make arrivals.everySeconds smaller and watch check-in fill up.
+ *   - Make baseStats.arrivalSeconds smaller and watch check-in fill up.
  *   - Make cabin.shuffleSeconds bigger: window passengers take longer when
  *     the person in the aisle seat has to stand up for them.
  */
 
 /** Starting values for every number an upgrade can change. See upgrades.ts. */
 export const baseStats = {
+  /** A new traveller walks in the entrance every this many seconds (while seats are left to sell). */
+  arrivalSeconds: 2.6,
   /** Share of passengers who arrive with a boarding pass from the website (0.1 = 10%). */
   passShare: 0.1,
   /** Dollars paid for each bag checked at the check-in booths. */
-  bagFee: 3,
+  bagFee: 1.5,
   /** How many check-in booths are open. */
   checkinBooths: 1,
   /** A passenger has a 1-in-this chance of a fast pass (bypass lane at security). */
@@ -58,8 +60,6 @@ export const balance = {
   },
 
   arrivals: {
-    /** A new passenger walks in the entrance every this many seconds (while seats are left to sell). */
-    everySeconds: 1.6,
     /** Tickets go on sale for this many flights after the one boarding now. */
     bookAheadFlights: 1,
   },

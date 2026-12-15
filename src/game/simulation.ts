@@ -150,7 +150,7 @@ function spawnPassengers(state: GameState, dt: number, s: Stats): void {
       lineRank: 0,
       zoneKey: random(state),
     });
-    state.arriveTimer += balance.arrivals.everySeconds / state.tweaks.arrivals;
+    state.arriveTimer += s.arrivalSeconds / state.tweaks.arrivals;
   }
 }
 
@@ -210,7 +210,9 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
         if (countDown(p, dt)) setStage(p, 'toWaiting', w.securityToWaiting);
         break;
       case 'toWaiting':
-        if (countDown(p, dt)) setStage(p, 'outsideWaiting'); // let in below if there's room
+        if (!countDown(p, dt)) break;
+        setStage(p, 'outsideWaiting'); // let in below if there's room
+        state.waitingQueue.push(p.id);
         break;
       case 'toGate':
         if (countDown(p, dt)) joinGateLine(state, p, s, byId);
@@ -235,12 +237,9 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
   // The waiting area is open floor with a room limit. Whoever is outside
   // steps in, first come first served, while there's space.
   let inside = state.passengers.filter((p) => p.stage === 'waiting').length;
-  for (const p of state.passengers) {
-    if (inside >= s.waitingRoom) break;
-    if (p.stage === 'outsideWaiting') {
-      setStage(p, 'waiting');
-      inside++;
-    }
+  while (inside < s.waitingRoom && state.waitingQueue.length > 0) {
+    setStage(byId.get(state.waitingQueue.shift()!)!, 'waiting');
+    inside++;
   }
 
   // Everyone inside spends a little money (drawn as a soft glow, not money pops).
@@ -333,6 +332,7 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
   for (const p of state.passengers) {
     if ((p.stage !== 'waiting' && p.stage !== 'outsideWaiting') || p.flight !== plane.flight) continue;
     if (zoneOf(p, s) < plane.zonesCalled) {
+      if (p.stage === 'outsideWaiting') state.waitingQueue = state.waitingQueue.filter((id) => id !== p.id);
       setStage(p, 'toGate', balance.walk.waitingToGate + random(state) * balance.walk.toGateStagger);
       called.push(p);
     }
@@ -503,6 +503,7 @@ export function syncPlaneSize(state: GameState, s: Stats): void {
   state.passengers = state.passengers.filter((p) => !gone.has(p.id));
   state.checkinQueue = state.checkinQueue.filter((id) => !gone.has(id));
   state.securityQueue = state.securityQueue.filter((id) => !gone.has(id));
+  state.waitingQueue = state.waitingQueue.filter((id) => !gone.has(id));
   state.gateLine = state.gateLine.filter((id) => !gone.has(id));
   plane.seats = plane.seats.slice(0, seats);
   for (const m of state.manifests) {
