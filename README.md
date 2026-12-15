@@ -4,21 +4,24 @@ An original idle game about running airports. Passengers book online, check in, 
 
 It's built as a web game first, so it plays in any browser, and will later be wrapped into an iPhone app with Capacitor.
 
-**Status:** starter project. What runs today is a placeholder: one gate, one tiny 12-seat plane, passengers who stop to stow bags, and a $20 landing bonus. The real game is built on top of this.
+**Status:** first playtest build. One airport, one gate, a 12-seat plane you can grow to 32 seats, the whole passenger trip from the entrance to their seat, aisle jams, and 13 upgrades. The look is a plain placeholder while the real one is designed.
 
 ## How the pieces fit
 
 ```
  index.html ──loads──▶ src/main.ts  (starts everything, runs the game loop)
                            │
-          ┌────────────────┼──────────────────┐
-          ▼                ▼                  ▼
-   src/game/          src/render/         src/dev/
-   the rules          the drawing         the developer panel
-   (no graphics)      (PixiJS)            (speed, skip, cash, reset)
+          ┌────────────────┼──────────────────┬─────────────────┐
+          ▼                ▼                  ▼                 ▼
+   src/game/          src/render/         src/ui/           src/dev/
+   the rules          the drawing         upgrade list      developer panel
+   (no graphics)      (PixiJS, camera)    (placeholder)     (speed, levels, tweaks)
           │
           ▼
-   src/data/balance.ts   ◀── every tuning number lives here
+   src/data/balance.ts    ◀── every tuning number
+   src/data/upgrades.ts   ◀── every upgrade: cost, effect, max level
+
+   tests/   and   tools/simulate.ts   run src/game with no screen at all
 ```
 
 Each frame: the rules move forward a little, then the drawing reads the result. The rules never draw and the drawing never changes the rules. That's what will let us run months of play in seconds to test the balance.
@@ -30,10 +33,18 @@ Each frame: the rules move forward a little, then the drawing reads the result. 
 | `index.html` | The page the browser opens. |
 | `src/main.ts` | Starting point: starts PixiJS, loads the save, runs the loop. |
 | `src/data/balance.ts` | All the balance numbers. Start experimenting here. |
-| `src/game/state.ts` | What the game remembers, plus save and load. |
-| `src/game/simulation.ts` | The rules of the game. |
-| `src/render/placeholderScene.ts` | Draws the gate, plane and passengers. |
+| `src/data/upgrades.ts` | Every upgrade as plain data: cost curve, effect, max level, humps. |
+| `src/game/state.ts` | What the game remembers (every passenger's stage), plus save and load. |
+| `src/game/simulation.ts` | The rules: arrivals, queues, zones, the aisle, flights, landing pay. |
+| `src/game/stats.ts` | Works out the numbers in effect from the upgrades you own. |
+| `src/game/shop.ts` | Buying upgrade levels. |
+| `src/game/rng.ts` | The game's own seeded random numbers, so a run can be replayed. |
+| `src/render/airportScene.ts` | Draws the airport, the plane and every passenger. |
+| `src/render/camera.ts` | Zoom and pan: scroll or pinch to zoom, drag to move, double-tap to reset. |
+| `src/ui/upgradePanel.ts` | The placeholder upgrade list. |
 | `src/dev/devPanel.ts` | The hidden developer panel (sandbox). |
+| `tests/` | Rule tests. `npm test` runs them. |
+| `tools/simulate.ts` | Headless simulator. `npm run simulate` runs it. |
 | `public/` | Files copied as-is into the build, like the icon. |
 | `.github/workflows/build.yml` | The robot that builds (and can publish) the game on every push. |
 | `package.json` | The project's ID card: name, packages, commands. |
@@ -75,10 +86,12 @@ Open the link it prints (usually http://localhost:5173). Edit a file, save, and 
 | `npm run build` | Checks the code, then packs the game into `dist/`. |
 | `npm run preview` | Serves the packed `dist/` build, to test it before publishing. |
 | `npm run typecheck` | Only checks the code for mistakes. |
+| `npm test` | Plays the rules with no screen and checks nothing broke. |
+| `npm run simulate` | Runs 30 minutes of play in a second and prints the results. Add `-- --minutes 120 --buy` to auto-buy upgrades. |
 
 ## The developer panel
 
-Tap **DEV** in the bottom-right corner (or press the <kbd>`</kbd> key). You can run at ×1, ×10 or ×60 speed, skip ahead as if you'd been away, give yourself cash, flip feature switches for systems that don't exist yet, and reset the run.
+Tap **DEV** in the bottom-right corner (or press the <kbd>`</kbd> key). You can run at ×1, ×3, ×10 or ×60 speed, skip ahead as if you'd been away, give yourself cash, set any upgrade's level for free, nudge the balance numbers with sliders (this run only), see recent boarding times, flip feature switches, and reset the run.
 
 ## How changes get in
 
