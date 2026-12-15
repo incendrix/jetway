@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { LAUNCH_SLOTS, MANAGERS, SLOT_TO_TAB } from '../src/systems/managers/config.ts';
+import { LAUNCH_SLOTS, MANAGERS, SLOT_TO_TAB, SLOT_TO_TOGGLE } from '../src/systems/managers/config.ts';
 import {
   applyEffects,
   atStrength,
@@ -44,6 +44,7 @@ test('every manager has its own id and its own slot', () => {
 
 test('every slot maps to an upgrade tab, and the table can be swapped', () => {
   for (const m of MANAGERS) assert.ok(tabFor(m.slot), `${m.id} has a tab`);
+  for (const m of MANAGERS) assert.ok(SLOT_TO_TOGGLE[m.slot], `${m.id} has a toggle`);
   for (const s of LAUNCH_SLOTS) assert.ok(MANAGERS.some((m) => m.slot === s), `launch slot ${s} has a manager`);
   const merged = { ...SLOT_TO_TAB, checkin: 'terminal', security: 'terminal' };
   assert.equal(tabFor('checkin', merged), 'terminal');

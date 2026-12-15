@@ -30,6 +30,20 @@ export const SLOT_TO_TAB: Record<ManagerSlot, string> = {
   cabin: 'plane',
 };
 
+/**
+ * Which of the proposed four bottom toggles (Arrive, Terminal, Board, Fly)
+ * each manager's area sits under, from the upgrade sorter's mock-ups. Not in
+ * the game yet; kept beside SLOT_TO_TAB so both move together.
+ */
+export const SLOT_TO_TOGGLE: Record<ManagerSlot, 'Arrive' | 'Terminal' | 'Board' | 'Fly'> = {
+  booking: 'Arrive',
+  checkin: 'Arrive',
+  security: 'Terminal',
+  waiting: 'Terminal',
+  gate: 'Board',
+  cabin: 'Board',
+};
+
 /** The managers proposed for launch (open pick 1 in the proposal). */
 export const LAUNCH_SLOTS: ManagerSlot[] = ['checkin', 'security', 'waiting', 'gate'];
 
