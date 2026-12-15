@@ -13,7 +13,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balance } from '../src/data/balance.ts';
 import { upgrades } from '../src/data/upgrades.ts';
-import { advance, isHeld, rowOf, seatsFor, zoneOf } from '../src/game/simulation.ts';
+import { advance, groupsClosed, isHeld, rowOf, seatsFor, zoneOf } from '../src/game/simulation.ts';
+import { SPACING } from '../src/game/lines.ts';
 import { buy, canBuy, isUnlocked, setLevel } from '../src/game/shop.ts';
 import { newGame, type GameState, type Passenger } from '../src/game/state.ts';
 import { computeStats, upgradeCost } from '../src/game/stats.ts';
@@ -50,7 +51,48 @@ test('flights board, fly, land and pay', () => {
   // Planes fly full unless someone missed the boarding groups and was moved to a later plane.
   assert.ok(s.passengersServed <= s.flightsLanded * seats);
   assert.ok(s.passengersServed >= s.flightsLanded * seats * 0.8, `${s.passengersServed} served on ${s.flightsLanded} flights`);
-  assert.equal(s.passengers.filter((p) => p.flight < s.plane.flight).length, 0, 'someone was left behind on an old flight');
+  assert.equal(s.passengers.filter((p) => p.flight !== 0 && p.flight < s.plane.flight).length, 0, 'someone was left behind on an old flight');
+});
+
+test('seats go to whoever has waited longest, whatever their color', () => {
+  const s = newGame(15);
+  setLevel(s, 'tier', 20);
+  setLevel(s, 'arrivals', 30);
+  let checked = 0;
+  play(s, 900, (st) => {
+    if (groupsClosed(st)) return;
+    const seated = st.passengers.filter((p) => p.flight === st.plane.flight);
+    const unseated = st.passengers.filter((p) => p.stage === 'waiting' && p.flight === 0);
+    for (const q of unseated) {
+      for (const p of seated) assert.ok(p.since <= q.since, `someone who arrived later got a seat first`);
+      checked++;
+    }
+  });
+  assert.ok(checked > 0, 'the waiting area should have people without seats yet');
+});
+
+test('nobody is served before they have walked up to the front of their line', () => {
+  const s = newGame(16);
+  setLevel(s, 'arrivals', 30);
+  setLevel(s, 'planeRows', 2);
+  let served = 0;
+  const wasQueued = new Map<number, number>();
+  // Small steps, so the last place we saw them is at most one step of walking from where they were served.
+  const oneStep = balance.lines.walkUnitsPerSecond * 0.1;
+  for (let t = 0; t < 600; t += 0.1) {
+    advance(s, 0.1);
+    const st = s;
+    for (const p of st.passengers) {
+      if (['checkinQueue', 'securityQueue', 'fastQueue', 'gateLine'].includes(p.stage)) wasQueued.set(p.id, p.lineDist);
+      if ((p.stage === 'checkin' || p.stage === 'scanning' || p.stage === 'gateScan') && wasQueued.has(p.id)) {
+        const last = wasQueued.get(p.id)!;
+        assert.ok(last <= SPACING + oneStep + 0.01, `served from ${last.toFixed(1)} units back`);
+        wasQueued.delete(p.id);
+        served++;
+      }
+    }
+  }
+  assert.ok(served > 0);
 });
 
 test('the same seed plays out exactly the same', () => {
@@ -155,6 +197,7 @@ test('the plane unloads before anyone boards, and boarding waits for the boxes',
 test('zones are called in order, back of the plane first', () => {
   const s = newGame(6);
   setLevel(s, 'planeRows', 4);
+  setLevel(s, 'zone2', 1);
   setLevel(s, 'zones', 1);
   const stats = computeStats(s);
   let lastCalled = 0;
@@ -181,6 +224,7 @@ test('zones are called in order, back of the plane first', () => {
 test('every zone box is filled before zone 1 is called, and boxes empty one at a time', () => {
   const s = newGame(12);
   setLevel(s, 'planeRows', 4);
+  setLevel(s, 'zone2', 1);
   setLevel(s, 'zones', 1);
   const stats = computeStats(s);
   let called = 0;
@@ -207,6 +251,7 @@ test('every zone box is filled before zone 1 is called, and boxes empty one at a
 test('back to front: each passenger heads for a row in front of the one ahead, within a sweep', () => {
   const s = newGame(8);
   setLevel(s, 'planeRows', 4);
+  setLevel(s, 'zone2', 1);
   setLevel(s, 'zones', 1);
   setLevel(s, 'backToFront', 1);
   const stats = computeStats(s);
@@ -226,9 +271,9 @@ test('back to front: each passenger heads for a row in front of the one ahead, w
 });
 
 test('every upgrade on the path to the hump makes boarding faster, never slower', () => {
-  // The order a player can buy them in: the third zone needs a 6-row plane, and
+  // The order a player can buy them in: the third zone needs the second and a 6-row plane, and
   // back to front needs zones. Level 20 of stowing speed is the hump.
-  const base = { planeRows: 4, scanner: 30, boardingPass: 20, arrivals: 30, stowSpeed: 8, waitingRoom: 10 };
+  const base = { planeRows: 4, zone2: 1, scanner: 30, boardingPass: 20, arrivals: 30, stowSpeed: 8, waitingRoom: 10 };
   const path = [
     base,
     { ...base, zones: 1 },
@@ -273,8 +318,23 @@ test('buying takes the cost, respects the max level and the requirements', () =>
   const stretch = upgrades.find((u) => u.id === 'planeRows')!;
   for (let i = 0; i < 10; i++) buy(s, 'planeRows');
   assert.equal(s.levels.planeRows, stretch.maxLevel);
+  assert.equal(canBuy(s, 'zones').ok, false, 'the third zone needs the second first');
+  assert.ok(buy(s, 'zone2'));
   assert.ok(buy(s, 'zones'));
   assert.ok(buy(s, 'backToFront'));
+});
+
+test('the plane starts with one boarding zone; the second opens after the first stretch', () => {
+  const s = newGame(17);
+  s.cash = 1e15;
+  assert.equal(computeStats(s).zones, 1);
+  const zone2 = upgrades.find((u) => u.id === 'zone2')!;
+  assert.equal(isUnlocked(s, zone2), false);
+  setLevel(s, 'planeRows', 1);
+  assert.equal(isUnlocked(s, zone2), true, 'stretching the plane opens the second zone');
+  assert.equal(computeStats(s).zones, 1, 'opening it is not owning it');
+  assert.ok(buy(s, 'zone2'));
+  assert.equal(computeStats(s).zones, 2);
 });
 
 test('only a few upgrades are open at the start, and buying opens more', () => {

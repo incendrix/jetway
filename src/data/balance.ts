@@ -40,8 +40,8 @@ export const baseStats = {
   waitingIncomeMult: 1,
   /** Rows of seats on the plane, 2 seats a row. The plane is stretched a row at a time. */
   planeRows: 2,
-  /** How many boarding zones the gate calls, back of the plane first. */
-  zones: 2,
+  /** How many boarding zones the gate calls, back of the plane first. One at the start; "Second boarding zone" opens after the first stretch. */
+  zones: 1,
   /** 1 once the gate lines people up back to front inside each zone. */
   backToFront: 0,
   /** How fast passengers walk down the jet bridge and aisle, in rows per second. */
@@ -70,7 +70,7 @@ export const balance = {
   },
 
   arrivals: {
-    /** Tickets go on sale for this many flights after the one boarding now. */
+    /** People keep walking in until there are enough for the next flight and this many after it. */
     bookAheadFlights: 3,
   },
 
@@ -87,6 +87,8 @@ export const balance = {
     bridgeToExit: 5,
   },
 
+  /** Walking along a roped line, in layout units a second (the walking speed upgrade speeds it up). */
+  lines: { walkUnitsPerSecond: 45 },
   checkin: {
     /** Seconds a kiosk takes per passenger. */
     serviceSeconds: 3.5,

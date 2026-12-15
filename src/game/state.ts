@@ -13,13 +13,16 @@
  *   toSecurity ─▶ securityQueue ─▶ scanning ─┐
  *        └── (fast pass + fast lane) ─▶ fastQueue ─▶ scanning (fast scanner)
  *   scanning ─(room in the waiting area)▶ toWaiting ─▶ waiting
- *   waiting ─(their flight is next)▶ toZone ─▶ zoneBox
+ *   waiting ─(gets a seat on the next flight, longest waiting first)▶ toZone ─▶ zoneBox
  *   zoneBox ─(zone called, one at a time)▶ toGate ─▶ gateLine ─▶ gateScan ─▶ cabin ─▶ seated
  *
  * Nobody ever waits outside a room. If the waiting area is full, the
  * scanner holds the person it just scanned, so the security line backs up.
  * If the security line is full, the kiosk holds its person, so the check-in
  * line backs up. If that's full too, nobody new walks in.
+ *
+ * Lines are walked for real: each person has a distance along the ropes
+ * (see lines.ts) and only the person who has reached the front is served.
  *
  * Inside the cabin a passenger walks, stows a bag, then sits and buckles.
  * While they do that they block the aisle, and nobody can pass them. That
@@ -56,10 +59,18 @@ export type CabinPhase = 'walking' | 'stowing' | 'sitting';
 
 export interface Passenger {
   id: number;
-  /** Which flight they hold a ticket for. */
+  /**
+   * Which flight they're on. 0 until they get a seat: seats are handed out
+   * in the waiting area, to whoever has waited longest (Cory's rule: first
+   * come, first served).
+   */
   flight: number;
-  /** Seat number: row × 2 + side. Row 0 is nearest the door; side 0 is right of the aisle, 1 left. */
+  /** Seat number: row × 2 + side. Row 0 is nearest the door; side 0 is right of the aisle, 1 left. -1 until they get a seat. */
   seat: number;
+  /** When they stepped into the waiting area (game seconds). Longest waiting gets the next seat. */
+  since: number;
+  /** In a line: how far they are from its front, in layout units, along the ropes (see lines.ts). */
+  lineDist: number;
   /** 0 is grey, 1 is green. Set once when they walk in and never changes. */
   tier: number;
   /** Checked in online, so they skip the booths (and keep any bag). */
@@ -84,10 +95,10 @@ export interface Passenger {
   zoneKey: number;
 }
 
-/** Tickets for one flight. */
+/** Seats on the next flight. */
 export interface Manifest {
   flight: number;
-  /** Seats nobody has bought yet. */
+  /** Seats not yet handed out. */
   unsold: number[];
   /** Total seats on this flight. */
   size: number;
@@ -182,7 +193,7 @@ export interface Tweaks {
 
 export interface GameState {
   /** Bumped whenever the shape of this data changes, so old saves can be handled. */
-  version: 5;
+  version: 6;
   /** Seed for the game's own random numbers (see rng.ts). */
   rng: number;
   /** Total game seconds played. */
@@ -218,7 +229,7 @@ export function newGame(seed = newSeed()): GameState {
   const levels: Record<string, number> = {};
   for (const u of upgrades) levels[u.id] = 0;
   return {
-    version: 5,
+    version: 6,
     rng: seed,
     time: 0,
     cash: 0,
@@ -280,7 +291,7 @@ export function newGame(seed = newSeed()): GameState {
 
 /* ---------- Saving and loading ---------- */
 
-const SAVE_KEY = 'jetway-save-v5';
+const SAVE_KEY = 'jetway-save-v6';
 
 /** Save to the browser's own storage (localStorage), on this device only. */
 export function saveGame(state: GameState): void {
@@ -297,8 +308,8 @@ export function loadGame(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return newGame();
     const data = JSON.parse(raw) as GameState;
-    // Version 5 is the version 3 layout (unloading, taxiing, rows of 2), so older saves start over.
-    if (data.version !== 5) return newGame();
+    // Version 6: seats handed out in the waiting area, lines walked along the ropes. Older saves start over.
+    if (data.version !== 6) return newGame();
     // Upgrades added since this save start at level 0.
     for (const u of upgrades) data.levels[u.id] ??= 0;
     return data;
@@ -314,6 +325,7 @@ export function deleteSave(): void {
     localStorage.removeItem('jetway-save-v2');
     localStorage.removeItem('jetway-save-v3');
     localStorage.removeItem('jetway-save-v4');
+    localStorage.removeItem('jetway-save-v5');
   } catch {
     // Nothing saved, or storage is switched off. Either way, nothing to delete.
   }

@@ -2,6 +2,14 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.4.1 · 2026-12-15 · Real lines, first come first served, one zone to start
+
+- Lines are walked for real. Each person has a place along the ropes, the rules and the drawing use the same paths, and nobody is served until they've walked up to the front. Why: Cory saw people leaving the queue lines; the rules served people before their dot had reached the front.
+- Newcomers walk up a walkway beside the ropes and step in at the end of the lane the line has reached, so short lines don't make people walk the whole empty snake.
+- Seats are handed out in the waiting area, to whoever has waited longest, whatever their color. Why: Cory saw new greens going straight to the boxes ahead of greys who had waited longer. (Before, everyone bought a seat on a set flight as they walked in.)
+- The plane starts with one boarding zone. "Second boarding zone" opens once the plane has been stretched, and you buy it from there (about minute 53 in the simulator). The third zone now needs the second.
+- Saves use format v6, so old saves start fresh.
+
 ## 0.4.0 · 2026-12-15 · Rebuilt on layout version 3
 
 - The airport is redrawn on layout version 3: a side entrance, one check-in kiosk off the main path (two more drawn locked), a roped lane for boarding-pass holders along the wall, security, the waiting area with its café, and the gate room, all joined as one terminal. Gate 2, the priority box and the skip-it-all lane are drawn locked for later.

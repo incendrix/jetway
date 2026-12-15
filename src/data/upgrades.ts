@@ -193,6 +193,17 @@ export const upgrades: UpgradeDef[] = [
 
   /* ---------- Gate ---------- */
   {
+    id: 'zone2',
+    area: 'gate',
+    name: 'Second boarding zone',
+    description: 'Split the plane into two groups, back rows first. Smaller groups jam the aisle less. Opens once the plane has been stretched.',
+    maxLevel: 1,
+    cost: { base: 250, growth: 1 },
+    effects: [{ stat: 'zones', op: 'add', amount: 1 }],
+    unit: 'count',
+    requires: [{ id: 'planeRows', level: 1 }],
+  },
+  {
     id: 'zones',
     area: 'gate',
     name: 'Third boarding zone',
@@ -201,7 +212,7 @@ export const upgrades: UpgradeDef[] = [
     cost: { base: 20000, growth: 1 },
     effects: [{ stat: 'zones', op: 'add', amount: 1 }],
     unit: 'count',
-    requires: [{ id: 'planeRows', level: 4 }],
+    requires: [{ id: 'zone2', level: 1 }, { id: 'planeRows', level: 4 }],
   },
   {
     id: 'backToFront',
