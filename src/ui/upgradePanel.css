@@ -1,0 +1,85 @@
+/* Styles for the placeholder upgrade list (see upgradePanel.ts). */
+.up-bar {
+  position: fixed;
+  left: calc(12px + env(safe-area-inset-left));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 10;
+  display: flex;
+  gap: 6px;
+}
+
+.up-bar button,
+.up-card button {
+  font: 600 13px system-ui, sans-serif;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid #2f3d4a;
+  background: #111a23;
+  color: #dbe6ef;
+  cursor: pointer;
+}
+
+.up-bar .up-open {
+  background: #1b3b45;
+  border-color: #2f8fa6;
+}
+
+.up-panel {
+  position: fixed;
+  left: calc(12px + env(safe-area-inset-left));
+  bottom: calc(60px + env(safe-area-inset-bottom));
+  z-index: 10;
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  background: #0d1117;
+  border: 1px solid #2f3d4a;
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.up-panel[hidden] {
+  display: none;
+}
+
+.up-panel h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: #5fe08a;
+}
+
+.up-area {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #2f8fa6;
+}
+
+.up-card {
+  padding: 8px 0;
+  border-top: 1px solid #1f2630;
+}
+
+.up-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.up-desc {
+  color: #8494a3;
+  font-size: 12px;
+  margin: 2px 0;
+}
+
+.up-value {
+  color: #5fd4e6;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.up-card button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
