@@ -2,8 +2,12 @@
  * DEVELOPER PANEL (the "sandbox")
  *
  * A hidden panel for testing: speed time up, skip ahead, give yourself
- * cash, switch features on and off, and reset the run. Open it with the
+ * cash, set any upgrade's level for free, nudge the balance numbers with
+ * sliders, switch features on and off, and reset the run. Open it with the
  * DEV button in the bottom-right corner, or the ` key (left of 1).
+ *
+ * Slider tweaks multiply the numbers in src/data/balance.ts for this run
+ * only. When a tweak feels right, change the number in balance.ts itself.
  *
  * It's plain HTML on top of the game, not part of the PixiJS drawing,
  * because ordinary buttons are quicker to build and easy to tap.
@@ -11,10 +15,19 @@
  * Later, the App Store build will leave this panel out.
  */
 import './devPanel.css';
+import { upgrades } from '../data/upgrades';
 import { advance } from '../game/simulation';
-import { deleteSave, newGame, saveGame, type Features, type GameState } from '../game/state';
+import { setLevel } from '../game/shop';
+import { deleteSave, newGame, saveGame, type Features, type GameState, type Tweaks } from '../game/state';
 
-const SPEEDS = [1, 10, 60];
+const SPEEDS = [1, 3, 10, 60];
+const TWEAKS: [keyof Tweaks, string][] = [
+  ['walk', 'Walking speed'],
+  ['stow', 'Time to stow a bag'],
+  ['arrivals', 'Passengers arriving'],
+  ['flight', 'Flight time'],
+  ['income', 'All income'],
+];
 const SKIPS: [string, number][] = [
   ['10 min', 10 * 60],
   ['1 hour', 60 * 60],
@@ -64,8 +77,8 @@ export function createDevPanel(holder: { state: GameState }): void {
         ),
       ),
       row(
-        'Skip ahead (as if you were away)',
-        SKIPS.map(([name, seconds]) => button(name, () => advance(holder.state, seconds))),
+        'Skip ahead (as if you were away, so no on-time bonus)',
+        SKIPS.map(([name, seconds]) => button(name, () => advance(holder.state, seconds, { watching: false }))),
       ),
       row('Cash', [
         button('+$1K', () => (holder.state.cash += 1_000)),
@@ -79,6 +92,9 @@ export function createDevPanel(holder: { state: GameState }): void {
         button('Save now', () => saveGame(holder.state)),
         resetButton(),
       ]),
+      statsBlock(s),
+      tweakBlock(s),
+      levelBlock(s),
     );
 
     const hint = document.createElement('div');
@@ -110,6 +126,91 @@ export function createDevPanel(holder: { state: GameState }): void {
       false,
       'danger',
     );
+  }
+
+  /** Recent boarding times and where the money came from. */
+  function statsBlock(s: GameState): HTMLElement {
+    const st = s.stats;
+    const avg = (xs: number[]) => (xs.length ? (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1) : '-');
+    const pre = document.createElement('pre');
+    pre.className = 'dev-stats';
+    pre.textContent = [
+      `Boarding, last 5 flights: ${st.boardingTimes.slice(-5).map((t) => t.toFixed(0) + 's').join(' ') || '-'}`,
+      `Average boarding (last 20): ${avg(st.boardingTimes)}s`,
+      `Aisle hold-ups (last 20): ${avg(st.jamTimes)} passenger-seconds`,
+      `Earned: landing $${st.earnedLanding.toFixed(0)}, bags $${st.earnedBags.toFixed(0)}, waiting $${st.earnedWaiting.toFixed(0)}`,
+      `Seed ${s.rng >>> 0} · game time ${(s.time / 60).toFixed(1)} min`,
+    ].join('\n');
+    const div = document.createElement('div');
+    div.className = 'dev-row';
+    const span = document.createElement('span');
+    span.className = 'label';
+    span.textContent = 'Stats (tap the panel to refresh)';
+    div.append(span, pre);
+    div.addEventListener('click', render);
+    return div;
+  }
+
+  /** Sliders that multiply balance numbers for this run (×0.25 to ×4). */
+  function tweakBlock(s: GameState): HTMLElement {
+    const div = document.createElement('div');
+    div.className = 'dev-row';
+    const span = document.createElement('span');
+    span.className = 'label';
+    span.textContent = 'Tweaks (multiply the balance numbers, this run only)';
+    div.append(span);
+    for (const [key, name] of TWEAKS) {
+      const lab = document.createElement('label');
+      lab.className = 'dev-slider';
+      const text = document.createElement('span');
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '-2';
+      slider.max = '2';
+      slider.step = '0.25';
+      slider.value = String(Math.log2(s.tweaks[key]));
+      const show = () => (text.textContent = `${name} ×${s.tweaks[key].toFixed(2)}`);
+      show();
+      slider.addEventListener('input', () => {
+        holder.state.tweaks[key] = 2 ** Number(slider.value);
+        show();
+      });
+      lab.append(text, slider);
+      div.append(lab);
+    }
+    div.append(
+      button('Reset tweaks', () => {
+        for (const [key] of TWEAKS) holder.state.tweaks[key] = 1;
+      }),
+    );
+    return div;
+  }
+
+  /** Set any upgrade's level for free. */
+  function levelBlock(s: GameState): HTMLElement {
+    const div = document.createElement('div');
+    div.className = 'dev-row';
+    const span = document.createElement('span');
+    span.className = 'label';
+    span.textContent = 'Upgrade levels (free)';
+    div.append(span);
+    for (const u of upgrades) {
+      const line = document.createElement('div');
+      line.className = 'dev-level';
+      const name = document.createElement('span');
+      name.textContent = `${u.name} ${s.levels[u.id] ?? 0}/${u.maxLevel}`;
+      line.append(
+        name,
+        button('−', () => setLevel(holder.state, u.id, (holder.state.levels[u.id] ?? 0) - 1)),
+        button('+', () => setLevel(holder.state, u.id, (holder.state.levels[u.id] ?? 0) + 1)),
+      );
+      div.append(line);
+    }
+    div.append(
+      button('All max', () => upgrades.forEach((u) => setLevel(holder.state, u.id, u.maxLevel))),
+      button('All zero', () => upgrades.forEach((u) => setLevel(holder.state, u.id, 0))),
+    );
+    return div;
   }
 
   function row(label: string, controls: HTMLElement[]): HTMLElement {

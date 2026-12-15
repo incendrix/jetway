@@ -85,3 +85,34 @@
   font-size: 12px;
   margin-top: 6px;
 }
+
+.dev-stats {
+  flex: 1 1 100%;
+  margin: 0;
+  font: 12px ui-monospace, Menlo, monospace;
+  color: #dbe6ef;
+  white-space: pre-wrap;
+}
+
+.dev-slider {
+  flex: 1 1 100%;
+  display: flex !important;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.dev-slider input {
+  width: 45%;
+}
+
+.dev-level {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.dev-level span {
+  flex: 1;
+}
