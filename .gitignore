@@ -1,0 +1,13 @@
+# Installed packages. Anyone can recreate this folder with `npm install`,
+# so it never goes into the repository.
+node_modules/
+
+# The finished build. `npm run build` recreates it from the source code.
+dist/
+
+# Logs and editor or system clutter.
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
