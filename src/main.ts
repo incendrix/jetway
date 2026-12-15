@@ -6,12 +6,14 @@
  *   2. loads your saved game (or starts a new one),
  *   3. runs the game loop: every frame, move the rules forward, then redraw,
  *   4. saves every few seconds and whenever you leave the page,
+ *   5. adds the developer panel.
  */
 import { Application } from 'pixi.js';
 import './style.css';
 import { loadGame, saveGame } from './game/state';
 import { advance } from './game/simulation';
 import { PlaceholderScene } from './render/placeholderScene';
+import { createDevPanel } from './dev/devPanel';
 
 async function start(): Promise<void> {
   const app = new Application();
@@ -25,7 +27,8 @@ async function start(): Promise<void> {
   });
   document.getElementById('game')!.appendChild(app.canvas);
 
-  // `holder.state` is the one live copy of the game.
+  // `holder.state` is the one live copy of the game. The dev panel can swap
+  // it for a fresh one ("Reset run"), which is why it sits in a holder.
   const holder = { state: loadGame() };
   const scene = new PlaceholderScene(app);
 
@@ -41,6 +44,8 @@ async function start(): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveGame(holder.state);
   });
+
+  createDevPanel(holder);
 }
 
 start();
