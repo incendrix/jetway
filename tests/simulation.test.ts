@@ -95,6 +95,16 @@ test('nobody is served before they have walked up to the front of their line', (
   assert.ok(served > 0);
 });
 
+test('each landing gives a Mile and experience, and a full bar gives a skill point', () => {
+  const s = newGame(18);
+  play(s, 900);
+  const pr = balance.progress;
+  assert.ok(s.flightsLanded >= pr.xpPerSkillPoint, 'enough flights to earn a skill point');
+  assert.equal(s.miles, s.flightsLanded * pr.milesPerLanding);
+  assert.equal(s.skillPoints * pr.xpPerSkillPoint + s.xp, s.flightsLanded * pr.xpPerLanding);
+  assert.ok(s.xp < pr.xpPerSkillPoint);
+});
+
 test('the same seed plays out exactly the same', () => {
   const a = newGame(7);
   const b = newGame(7);

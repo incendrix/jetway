@@ -201,6 +201,12 @@ export interface GameState {
   cash: number;
   flightsLanded: number;
   passengersServed: number;
+  /** Miles, the premium currency. Each landing gives some (Cory's rule). */
+  miles: number;
+  /** Experience toward the next skill point. Each landing gives some. */
+  xp: number;
+  /** Skill points earned and not yet spent (the skill tree comes later). */
+  skillPoints: number;
   /** Levels owned of each upgrade, by upgrade id. */
   levels: Record<string, number>;
   passengers: Passenger[];
@@ -234,6 +240,9 @@ export function newGame(seed = newSeed()): GameState {
     time: 0,
     cash: 0,
     flightsLanded: 0,
+    miles: 0,
+    xp: 0,
+    skillPoints: 0,
     passengersServed: 0,
     levels,
     passengers: [],
@@ -312,6 +321,10 @@ export function loadGame(): GameState {
     if (data.version !== 6) return newGame();
     // Upgrades added since this save start at level 0.
     for (const u of upgrades) data.levels[u.id] ??= 0;
+    // Miles, experience and skill points came after version 6 started.
+    data.miles ??= 0;
+    data.xp ??= 0;
+    data.skillPoints ??= 0;
     return data;
   } catch {
     return newGame();

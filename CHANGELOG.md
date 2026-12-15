@@ -2,6 +2,10 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.4.3 · 2026-12-15 · Miles and skill points from landings
+
+- Every landing gives 1 Mile and 1 experience. Ten experience give a skill point, so about one every 10 flights (Cory's rule). The top line shows Miles, skill points and the experience toward the next one. Nothing spends them yet: the skill tree is being designed.
+
 ## 0.4.2 · 2026-12-15 · Quicker flights, live crowd counts
 
 - A flight is away for 3 seconds between taking off and coming back (was 15). Why: Cory wants only a 2 or 3 second pause. In the simulator that's about 72 flights in the first hour instead of 61.

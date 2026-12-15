@@ -587,6 +587,14 @@ function comeBack(state: GameState, s: Stats): void {
   state.stats.lastPayout = plane.pendingPay;
   state.flightsLanded += 1;
   state.passengersServed += plane.pendingPassengers;
+  // Every landing also gives a Mile and experience; a full experience bar gives a skill point.
+  const pr = balance.progress;
+  state.miles += pr.milesPerLanding;
+  state.xp += pr.xpPerLanding;
+  while (state.xp >= pr.xpPerSkillPoint) {
+    state.xp -= pr.xpPerSkillPoint;
+    state.skillPoints += 1;
+  }
   plane.pendingPay = 0;
   plane.pendingPassengers = 0;
 

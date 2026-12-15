@@ -84,6 +84,7 @@ for (let m = 1; m <= minutes; m++) {
 
 const st = state.stats;
 console.log('\nEarned: landing ' + money(st.earnedLanding) + ', bag fees ' + money(st.earnedBags) + ', waiting ' + money(st.earnedWaiting));
+console.log(`Miles: ${state.miles} · skill points: ${state.skillPoints} (experience ${state.xp})`);
 console.log('Passengers served: ' + state.passengersServed);
 console.log('Levels: ' + JSON.stringify(state.levels));
 if (autoBuy) {

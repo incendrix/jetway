@@ -611,7 +611,8 @@ export class AirportScene {
 
     this.cash.text = '$' + Math.floor(state.cash).toLocaleString('en-US');
     this.cash.position.set(16, 12);
-    this.flights.text = `${state.flightsLanded} flights · ${state.passengersServed} passengers`;
+    const pr = balance.progress;
+    this.flights.text = `${state.flightsLanded} flights · ${state.passengersServed} passengers · ${state.miles} Miles · ${state.skillPoints} skill points (next ${state.xp}/${pr.xpPerSkillPoint})`;
     this.flights.position.set(16, 44);
     const count = (...stages: string[]) => state.passengers.filter((p) => stages.includes(p.stage)).length;
     const checkin = state.checkinQueue.length + count('toCheckin', 'checkin');

@@ -144,6 +144,13 @@ export const balance = {
     unstowShare: 0.6,
   },
 
+  /** What each landing gives besides money (Cory, Dec 15): a Mile and some experience. */
+  progress: {
+    milesPerLanding: 1,
+    xpPerLanding: 1,
+    /** Experience for one skill point, so about one every 10 flights. */
+    xpPerSkillPoint: 10,
+  },
   flight: {
     /** Seconds the plane is away between pushing back and taxiing in again. */
     flightSeconds: 3,
