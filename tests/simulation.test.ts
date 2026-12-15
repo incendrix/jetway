@@ -11,10 +11,10 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { balance } from '../src/data/balance.ts';
+import { balance, baseStats } from '../src/data/balance.ts';
 import { upgrades } from '../src/data/upgrades.ts';
 import { advance, groupsClosed, isHeld, rowOf, seatsFor, zoneOf } from '../src/game/simulation.ts';
-import { SPACING } from '../src/game/lines.ts';
+import { KIOSK_LINE, SPACING, securityLine, snakeRopes } from '../src/game/lines.ts';
 import { buy, canBuy, isUnlocked, setLevel } from '../src/game/shop.ts';
 import { newGame, type GameState, type Passenger } from '../src/game/state.ts';
 import { computeStats, upgradeCost } from '../src/game/stats.ts';
@@ -398,4 +398,91 @@ test('the on-time bonus only pays while watching', () => {
     return s.stats.earnedLanding;
   };
   assert.ok(run(true) > run(false) * 1.5);
+});
+
+test('the game opens balanced: a full first plane, someone at each desk, a couple to spare', () => {
+  const s = newGame(4);
+  advance(s, 0.2);
+  const at = (stage: string) => s.passengers.filter((p) => p.stage === stage).length;
+  assert.equal(at('waiting') + at('toZone'), balance.opening.waiting);
+  assert.equal(at('checkin'), balance.opening.atKiosk);
+  assert.equal(at('scanning'), balance.opening.atScanner);
+  const seats = seatsFor(computeStats(s));
+  while (s.flightsLanded < 1) advance(s, 0.5);
+  assert.equal(s.passengersServed, seats, 'the first plane leaves full');
+});
+
+test('people walk in steadily, not in batches', () => {
+  const s = newGame(6);
+  const seen = new Set(s.passengers.map((p) => p.id));
+  advance(s, 0.2); // the opening crowd
+  for (const p of s.passengers) seen.add(p.id);
+  const perTenSeconds: number[] = [];
+  for (let w = 0; w < 18; w++) {
+    let n = 0;
+    for (let t = 0; t < 10; t += 0.5) {
+      advance(s, 0.5);
+      for (const p of s.passengers) if (!seen.has(p.id)) (seen.add(p.id), n++);
+    }
+    perTenSeconds.push(n);
+  }
+  const total = perTenSeconds.reduce((a, b) => a + b, 0);
+  const expected = 180 / baseStats.arrivalSeconds;
+  assert.ok(total > expected * 0.6 && total < expected * 1.4, `${total} walked in over 3 minutes`);
+  assert.ok(Math.max(...perTenSeconds) <= 4, `a batch: ${perTenSeconds.join(' ')}`);
+});
+
+test('everyone steps in at the back of a snake and walks it to the front', () => {
+  const s = newGame(8);
+  let checked = 0;
+  play(s, 300, (st) => {
+    for (const p of st.passengers) {
+      if (p.stage === 'toCheckin' && !p.boardingPass) {
+        assert.equal(p.lineDist, KIOSK_LINE.length);
+        checked++;
+      }
+    }
+  });
+  assert.ok(checked > 0);
+});
+
+test('the ropes close each snake and never cut across its path', () => {
+  for (const line of [KIOSK_LINE, securityLine(96), securityLine(144)]) {
+    const ropes = snakeRopes(line);
+    assert.ok(ropes.length >= 5);
+    // Walk the path and check no rope comes closer than a step to it.
+    for (let d = 0; d <= line.length; d += 1) {
+      const p = line.at(d);
+      for (const [x1, y1, x2, y2] of ropes) {
+        const len2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+        const k = Math.max(0, Math.min(1, ((p.x - x1) * (x2 - x1) + (p.y - y1) * (y2 - y1)) / len2));
+        const dist = Math.hypot(p.x - (x1 + k * (x2 - x1)), p.y - (y1 + k * (y2 - y1)));
+        assert.ok(dist > 3, `a rope at ${x1},${y1}-${x2},${y2} cuts the path at ${p.x.toFixed(0)},${p.y.toFixed(0)}`);
+      }
+    }
+    // Every lane has a rope above and below it.
+    const ys = new Set(line.pts.map((q) => q.y));
+    for (const y of ys) {
+      if (![...line.pts].some((q, i) => i > 0 && line.pts[i - 1].y === y && q.y === y)) continue;
+      assert.ok(ropes.some(([, a, , b]) => a === b && Math.abs(a - (y - 9)) < 0.01), `no rope above lane ${y}`);
+      assert.ok(ropes.some(([, a, , b]) => a === b && Math.abs(a - (y + 9)) < 0.01), `no rope below lane ${y}`);
+    }
+  }
+});
+
+test('with the pairs style, a pair at the front checks in together', () => {
+  const s = newGame(10);
+  s.flow = 'pairs';
+  let together = 0;
+  play(s, 600, (st) => {
+    for (const p of st.passengers) {
+      if (p.stage === 'checkin' && p.second) {
+        const partner = st.passengers.find((q) => q.id === p.pair)!;
+        assert.equal(partner.stage, 'checkin');
+        assert.equal(partner.booth, p.booth);
+        together++;
+      }
+    }
+  });
+  assert.ok(together > 0, 'no pair was served together');
 });

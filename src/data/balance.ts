@@ -18,8 +18,12 @@
 
 /** Starting values for every number an upgrade can change. See upgrades.ts. */
 export const baseStats = {
-  /** A new traveller walks in the side entrance every this many seconds (while seats are left to sell). */
-  arrivalSeconds: 3.2,
+  /**
+   * On average, a new traveller walks in the side entrance every this many
+   * seconds, in a steady stream (some gaps shorter, some longer). Set so the
+   * starter plane's seats roughly keep up, and the first upgrades tip it.
+   */
+  arrivalSeconds: 9,
   /** Share of passengers who arrive with a boarding pass from the website (0.1 = 10%). */
   passShare: 0.1,
   /** Dollars paid for each bag checked at the kiosk. */
@@ -35,7 +39,7 @@ export const baseStats = {
   /** How many people the roped security line holds. More places = longer ropes. */
   securityPlaces: 96,
   /** How many people fit in the waiting area. When it's full, the scanner holds people and the security line backs up. */
-  waitingRoom: 16,
+  waitingRoom: 30,
   /** Multiplies what waiting passengers spend at the café. */
   waitingIncomeMult: 1,
   /** Rows of seats on the plane, 2 seats a row. The plane is stretched a row at a time. */
@@ -69,10 +73,28 @@ export const balance = {
     closeSeconds: 1.2,
   },
 
-  arrivals: {
-    /** People keep walking in until there are enough for the next flight and this many after it. */
-    bookAheadFlights: 3,
+  /** How uneven the flow is. See FlowStyle in state.ts; the dev panel switches style. */
+  flow: {
+    /** Gaps between people walking in vary this much either way (0.65 = from 35% to 165% of the average). */
+    arrivalSpread: 0.65,
+    /** Kiosk and scanner times vary this much either way (0.4 = from 60% to 140%). */
+    serviceWobble: 0.4,
+    /** The gate agent's scan varies less. */
+    gateWobble: 0.2,
+    /** "quick": the share of kiosk users who tap through in a moment, and how long that takes. */
+    quickShare: 0.25,
+    quickSeconds: 0.6,
+    /** "pairs": the share of arrivals who walk in as a pair, and how much longer a kiosk takes for two. */
+    pairShare: 0.25,
+    pairServiceMult: 1.4,
   },
+
+  /**
+   * The opening (Cory, Dec 15): balanced but not perfect. People already in
+   * the waiting area fill the first plane with a couple left for the next;
+   * someone is at the kiosk and someone at the security scanner.
+   */
+  opening: { waiting: 6, atKiosk: 1, atScanner: 1, firstArrivalSeconds: 2 },
 
   /** Seconds to walk each stretch of the terminal. */
   walk: {
@@ -90,8 +112,8 @@ export const balance = {
   /** Walking along a roped line, in layout units a second (the walking speed upgrade speeds it up). */
   lines: { walkUnitsPerSecond: 45 },
   checkin: {
-    /** Seconds a kiosk takes per passenger. */
-    serviceSeconds: 3.5,
+    /** Seconds a kiosk takes per passenger, on average. */
+    serviceSeconds: 5,
     /** Share of passengers who travel with a bag at all. */
     bagChance: 0.85,
     /** Of passengers with a bag who use a kiosk, the share who check it (and pay the fee). */

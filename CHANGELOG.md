@@ -2,6 +2,17 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.5.0 · 2026-12-15 · A steady flow, closed lines and a balanced opening
+
+- People walk in at a steady, uneven pace (on average one every 9 seconds), not in batches of 4 whenever a plane leaves. Why: Cory saw the waiting area stuck at 12, then 4 boarding, then 4 more walking in. Now the waiting area turns over.
+- Every roped line is closed: a rope runs all the way round each snake, open only at the back where people step in and the front where they step out. Everyone steps in at the back and walks the whole snake (more walking, as Cory asked). The side walkways are gone.
+- The waiting area starts with room for 30 (was 16).
+- The game opens balanced but not perfect: 6 people in the waiting area (enough to fill the first plane with 2 to spare), one at the kiosk and one at the scanner.
+- Desk times vary a little from person to person, so short lines come and go. Three flow styles to try in the developer panel: A, desk times vary only; B (the default), also about 1 in 4 kiosk users taps through in a moment; C, also about 1 in 4 arrivals walk in as a pair and check in together.
+- The kiosk takes 5 seconds on average (was 3.5), so a couple of people waiting there is normal.
+- In the simulator the opening stays calm, the waiting area fills around minute 20, and the security line backs up to about 10 people around minutes 25 to 40, until the plane stretch and second zone catch up. The first plane stretch comes around minute 22, the fast lane around minute 27, zone 2 around minute 40.
+- The simulator shows how crowded each area was and how full the planes left. Saves use format v7, so old saves start fresh.
+
 ## 0.4.4 · 2026-12-15 · Miles while you watch, and three visual picks
 
 - Miles now come from landings you watch: 1 Mile for every 10 landings while the game is on screen. Landings while you're away give no Miles for now. Experience and skill points are unchanged. Why: Cory's call, to keep Miles scarce (about 7 an hour instead of about 72). The top line shows progress to the next Mile.

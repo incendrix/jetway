@@ -13,7 +13,7 @@
  * seconds, with no screen at all.
  */
 import { balance, baseStats } from '../data/balance.ts';
-import { FAST_LINE, GATE_LINE, KIOSK_ENTRY_X, KIOSK_LINE, SECURITY_ENTRY_X, SPACING, joinDistance, securityLine } from './lines.ts';
+import { FAST_LINE, GATE_LINE, KIOSK_LINE, SPACING, securityLine } from './lines.ts';
 import { chance, random } from './rng.ts';
 import { computeStats, type Stats } from './stats.ts';
 import type { Arrival, GameState, Manifest, Passenger, Stage } from './state.ts';
@@ -48,6 +48,7 @@ export function advance(state: GameState, seconds: number, options: AdvanceOptio
 }
 
 function tick(state: GameState, dt: number, s: Stats, watching: boolean): void {
+  if (!state.opened) openTheTerminal(state, s);
   state.time += dt;
   spawnPassengers(state, dt, s);
   const byId = new Map(state.passengers.map((p) => [p.id, p] as const));
@@ -117,12 +118,6 @@ function checkinLineCount(state: GameState): number {
   return state.checkinQueue.length + state.passengers.filter((p) => p.stage === 'toCheckin' && !p.boardingPass).length;
 }
 
-/** Everyone in the airport who still has a flight to catch (not the ones already boarding). */
-function stillToFly(state: GameState): number {
-  if (!groupsClosed(state)) return state.passengers.length;
-  return state.passengers.filter((p) => p.flight !== state.plane.flight).length;
-}
-
 /**
  * Seats on the next flight go to the people in the waiting area, whoever
  * has waited longest first (Cory's rule: first come, first served). Which
@@ -141,9 +136,38 @@ function handOutSeats(state: GameState, s: Stats): void {
   }
 }
 
+/** A new traveller, just through the side entrance. */
+function newPassenger(state: GameState, s: Stats): Passenger {
+  const boardingPass = chance(state, s.passShare);
+  return {
+    id: state.nextId++,
+    flight: 0,
+    seat: -1,
+    since: 0,
+    // Everyone steps into the check-in snake at its back and walks it to the front.
+    lineDist: KIOSK_LINE.length,
+    tier: chance(state, s.greenShare) ? 1 : 0,
+    boardingPass,
+    fastPass: state.features.tags && chance(state, 1 / s.fastPassOneIn),
+    carryOn: chance(state, balance.checkin.bagChance),
+    pair: 0,
+    second: false,
+    stage: 'toCheckin',
+    timer: balance.walk.entranceToCheckin,
+    duration: balance.walk.entranceToCheckin,
+    booth: -1,
+    pos: 0,
+    cabinPhase: 'walking',
+    lineRank: 0,
+    zoneKey: random(state),
+  };
+}
+
 /**
- * A new passenger walks in every few seconds, while the next few flights
- * have room for them and there's room at the back of the check-in line.
+ * People walk in at a steady pace, one every so often, with some gaps
+ * shorter and some longer, so the flow never comes in batches. Nobody walks
+ * in while the check-in line is full to the door. With the "pairs" style
+ * some walk in two at a time, close together.
  */
 function spawnPassengers(state: GameState, dt: number, s: Stats): void {
   state.arriveTimer -= dt;
@@ -152,34 +176,69 @@ function spawnPassengers(state: GameState, dt: number, s: Stats): void {
       state.arriveTimer = 0; // the line is out the door: wait for room
       return;
     }
-    // About as many people come as the next few flights can carry.
-    if (stillToFly(state) >= seatsFor(s) * (balance.arrivals.bookAheadFlights + 1)) {
-      state.arriveTimer = 0; // full up: the next one walks in as soon as a plane leaves
-      return;
+    const f = balance.flow;
+    const p = newPassenger(state, s);
+    state.passengers.push(p);
+    let people = 1;
+    if (state.flow === 'pairs' && !p.boardingPass && chance(state, f.pairShare)) {
+      const q = newPassenger(state, s);
+      q.boardingPass = false;
+      q.pair = p.id;
+      p.pair = q.id;
+      q.timer += 0.5; // a step behind
+      q.duration = q.timer;
+      state.passengers.push(q);
+      people = 2;
     }
-    const boardingPass = chance(state, s.passShare);
-    state.passengers.push({
-      id: state.nextId++,
-      flight: 0,
-      seat: -1,
-      since: 0,
-      // Check-in goers step into the line at the end of the lane it has reached.
-      lineDist: boardingPass ? 0 : joinDistance(KIOSK_LINE, KIOSK_ENTRY_X, checkinLineCount(state)),
-      tier: chance(state, s.greenShare) ? 1 : 0,
-      boardingPass,
-      fastPass: state.features.tags && chance(state, 1 / s.fastPassOneIn),
-      carryOn: chance(state, balance.checkin.bagChance),
-      stage: 'toCheckin',
-      timer: balance.walk.entranceToCheckin,
-      duration: balance.walk.entranceToCheckin,
-      booth: -1,
-      pos: 0,
-      cabinPhase: 'walking',
-      lineRank: 0,
-      zoneKey: random(state),
-    });
-    state.arriveTimer += s.arrivalSeconds / state.tweaks.arrivals;
+    const spread = 1 - f.arrivalSpread + 2 * f.arrivalSpread * random(state);
+    state.arriveTimer += (people * spread * s.arrivalSeconds) / state.tweaks.arrivals;
   }
+}
+
+/**
+ * The opening, set out once at the very start (Cory, Dec 15): enough people
+ * in the waiting area to fill the first plane with a couple to spare,
+ * someone at the kiosk and someone at the scanner. Balanced, not perfect:
+ * after that the steady stream and the wobble take over.
+ */
+function openTheTerminal(state: GameState, s: Stats): void {
+  state.opened = true;
+  const o = balance.opening;
+  for (let i = 0; i < o.waiting; i++) {
+    const p = newPassenger(state, s);
+    setStage(p, 'waiting');
+    p.since = state.time - (o.waiting - i); // the first in waited longest
+    state.passengers.push(p);
+  }
+  for (let i = 0; i < o.atKiosk; i++) {
+    const p = newPassenger(state, s);
+    p.boardingPass = false;
+    setStage(p, 'checkin', balance.checkin.serviceSeconds);
+    p.timer = balance.checkin.serviceSeconds * 0.4; // part way through
+    p.booth = i;
+    state.passengers.push(p);
+  }
+  for (let i = 0; i < o.atScanner; i++) {
+    const p = newPassenger(state, s);
+    setStage(p, 'scanning', s.scanSeconds);
+    p.timer = s.scanSeconds * 0.5;
+    p.booth = 0;
+    state.passengers.push(p);
+  }
+  state.arriveTimer = o.firstArrivalSeconds;
+}
+
+/** How long a desk takes this time: the average, give or take a little (the wobble). */
+function wobble(state: GameState, seconds: number, amount: number): number {
+  return seconds * (1 - amount + 2 * amount * random(state));
+}
+
+/** How long the kiosk takes for this person (or pair). */
+function kioskSeconds(state: GameState, pair: boolean): number {
+  const f = balance.flow;
+  if (state.flow === 'quick' && chance(state, f.quickShare)) return f.quickSeconds; // instant check-in
+  const t = wobble(state, balance.checkin.serviceSeconds, f.serviceWobble);
+  return pair ? t * f.pairServiceMult : t;
 }
 
 /* ---------- 2. The terminal ---------- */
@@ -220,10 +279,10 @@ function waitingHasRoom(state: GameState, s: Stats): boolean {
   return inside < s.waitingRoom;
 }
 
-/** Head for the security line, with a place saved at the end of the lane it has reached. */
-function goToSecurity(state: GameState, p: Passenger, s: Stats, seconds: number): void {
-  const heading = state.passengers.filter((q) => q.stage === 'toSecurity').length;
-  p.lineDist = joinDistance(securityLine(s.securityPlaces), SECURITY_ENTRY_X, state.securityQueue.length + heading);
+/** Head for the security line. Everyone steps in at the back of the snake and walks it. */
+function goToSecurity(_state: GameState, p: Passenger, s: Stats, seconds: number): void {
+  p.lineDist = securityLine(s.securityPlaces).length;
+  p.second = false;
   setStage(p, 'toSecurity', seconds);
 }
 
@@ -304,24 +363,34 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
   walkLines(state, dt, s, byId);
 
   // Free kiosks take the person at the front of the line, once they've walked up to it.
+  // A pair standing together at the front is served together (the "pairs" style).
   const busy = new Set(state.passengers.filter((p) => p.stage === 'checkin').map((p) => p.booth));
   for (let b = 0; b < s.checkinBooths && atFront(state.checkinQueue, 0, byId); b++) {
     if (busy.has(b)) continue;
     const p = byId.get(state.checkinQueue.shift()!)!;
-    setStage(p, 'checkin', balance.checkin.serviceSeconds);
+    const partner = p.pair ? byId.get(state.checkinQueue[0] ?? -1) : undefined;
+    const together = !!partner && partner.id === p.pair && partner.lineDist <= SPACING + 0.01;
+    const seconds = kioskSeconds(state, together);
+    setStage(p, 'checkin', seconds);
     p.booth = b;
+    if (together && partner) {
+      state.checkinQueue.shift();
+      setStage(partner, 'checkin', seconds);
+      partner.booth = b;
+      partner.second = true;
+    }
   }
 
   // Each scanner takes the next person in its line: 0 is the main scanner, 1 the fast lane's.
   const scanning = new Set(state.passengers.filter((p) => p.stage === 'scanning').map((p) => p.booth));
   if (!scanning.has(0) && atFront(state.securityQueue, 0, byId)) {
     const p = byId.get(state.securityQueue.shift()!)!;
-    setStage(p, 'scanning', s.scanSeconds);
+    setStage(p, 'scanning', wobble(state, s.scanSeconds, balance.flow.serviceWobble));
     p.booth = 0;
   }
   if (!scanning.has(1) && atFront(state.fastQueue, 0, byId)) {
     const p = byId.get(state.fastQueue.shift()!)!;
-    setStage(p, 'scanning', s.scanSeconds * balance.security.fastScanMult);
+    setStage(p, 'scanning', wobble(state, s.scanSeconds * balance.security.fastScanMult, balance.flow.serviceWobble));
     p.booth = 1;
   }
 
@@ -498,7 +567,7 @@ function board(state: GameState, dt: number, s: Stats, watching: boolean, byId: 
   if (!scanning && atFront(state.gateLine, SPACING, byId)) {
     // A big crowd pushing at the desk slows the agent down. Smaller zones mean a smaller crowd.
     const crowd = Math.max(0, state.gateLine.length - g.crowdFree);
-    setStage(byId.get(state.gateLine.shift()!)!, 'gateScan', g.scanSeconds * (1 + g.crowdPenalty * crowd));
+    setStage(byId.get(state.gateLine.shift()!)!, 'gateScan', wobble(state, g.scanSeconds * (1 + g.crowdPenalty * crowd), balance.flow.gateWobble));
   }
 
   // Doors close once everyone in the boarding groups is in their seat.

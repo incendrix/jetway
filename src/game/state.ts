@@ -21,8 +21,13 @@
  * If the security line is full, the kiosk holds its person, so the check-in
  * line backs up. If that's full too, nobody new walks in.
  *
- * Lines are walked for real: each person has a distance along the ropes
- * (see lines.ts) and only the person who has reached the front is served.
+ * Lines are walked for real: everyone steps in at the back of the roped
+ * snake and walks it to the front (see lines.ts). Only the person who has
+ * reached the front is served.
+ *
+ * People walk in at a steady, slightly uneven pace, not in batches, and
+ * how long each desk takes varies a little from person to person (see
+ * FlowStyle), so lines come and go on their own.
  *
  * Inside the cabin a passenger walks, stows a bag, then sits and buckles.
  * While they do that they block the aisle, and nobody can pass them. That
@@ -79,6 +84,10 @@ export interface Passenger {
   fastPass: boolean;
   /** Carrying a bag onto the plane, which they'll need to stow. */
   carryOn: boolean;
+  /** Travelling as a pair: the partner's id, or 0. Only with the "pairs" flow style. */
+  pair: number;
+  /** The second of a pair being served together at a kiosk (drawn beside the first). */
+  second: boolean;
   stage: Stage;
   /** Seconds left in the current timed stage (walking, being served, stowing...). */
   timer: number;
@@ -182,6 +191,15 @@ export interface Features {
   tags: boolean;
 }
 
+/**
+ * How uneven the flow is. Every style varies how long each desk takes (a
+ * wobble). On top of that:
+ *   quick: some people tap through the kiosk in a moment (instant check-in),
+ *   pairs: some people walk in as a pair, and a kiosk serves a pair together.
+ * The dev panel switches between them so Cory can try each.
+ */
+export type FlowStyle = 'wobble' | 'quick' | 'pairs';
+
 /** Dev panel multipliers on top of the balance numbers, for quick experiments. 1 = unchanged. */
 export interface Tweaks {
   walk: number;
@@ -193,7 +211,7 @@ export interface Tweaks {
 
 export interface GameState {
   /** Bumped whenever the shape of this data changes, so old saves can be handled. */
-  version: 6;
+  version: 7;
   /** Seed for the game's own random numbers (see rng.ts). */
   rng: number;
   /** Total game seconds played. */
@@ -230,6 +248,10 @@ export interface GameState {
   speed: number;
   features: Features;
   tweaks: Tweaks;
+  /** How uneven the flow is (see FlowStyle). */
+  flow: FlowStyle;
+  /** False until the first moment of play sets out the opening crowd (see simulation.ts). */
+  opened: boolean;
 }
 
 /** The state of a brand-new game. "Reset run" in the dev panel uses this. */
@@ -237,7 +259,7 @@ export function newGame(seed = newSeed()): GameState {
   const levels: Record<string, number> = {};
   for (const u of upgrades) levels[u.id] = 0;
   return {
-    version: 6,
+    version: 7,
     rng: seed,
     time: 0,
     cash: 0,
@@ -298,12 +320,14 @@ export function newGame(seed = newSeed()): GameState {
     speed: 1,
     features: { pilots: false, managers: false, research: false, tags: true },
     tweaks: { walk: 1, stow: 1, arrivals: 1, flight: 1, income: 1 },
+    flow: 'quick',
+    opened: false,
   };
 }
 
 /* ---------- Saving and loading ---------- */
 
-const SAVE_KEY = 'jetway-save-v6';
+const SAVE_KEY = 'jetway-save-v7';
 
 /** Save to the browser's own storage (localStorage), on this device only. */
 export function saveGame(state: GameState): void {
@@ -320,15 +344,10 @@ export function loadGame(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return newGame();
     const data = JSON.parse(raw) as GameState;
-    // Version 6: seats handed out in the waiting area, lines walked along the ropes. Older saves start over.
-    if (data.version !== 6) return newGame();
+    // Version 7: a steady flow, closed snakes walked end to end, and a set-out opening. Older saves start over.
+    if (data.version !== 7) return newGame();
     // Upgrades added since this save start at level 0.
     for (const u of upgrades) data.levels[u.id] ??= 0;
-    // Miles, experience and skill points came after version 6 started.
-    data.miles ??= 0;
-    data.mileLandings ??= 0;
-    data.xp ??= 0;
-    data.skillPoints ??= 0;
     return data;
   } catch {
     return newGame();
@@ -343,6 +362,7 @@ export function deleteSave(): void {
     localStorage.removeItem('jetway-save-v3');
     localStorage.removeItem('jetway-save-v4');
     localStorage.removeItem('jetway-save-v5');
+    localStorage.removeItem('jetway-save-v6');
   } catch {
     // Nothing saved, or storage is switched off. Either way, nothing to delete.
   }
