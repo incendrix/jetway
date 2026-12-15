@@ -14,7 +14,10 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // Lets the rules import each other with a ".ts" ending, which is what
+    // Node needs to run them directly for the tests and the simulator.
+    "allowImportingTsExtensions": true
   },
   "include": ["src", "vite.config.ts"]
 }

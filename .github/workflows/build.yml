@@ -31,6 +31,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci # install the exact package versions from package-lock.json
+      - run: npm test # play the rules headless and check nothing broke
       - run: npm run build # type check, then pack the game into dist/
       - uses: actions/upload-pages-artifact@v3
         with:
