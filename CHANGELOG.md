@@ -2,6 +2,15 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.6.1 · 2026-12-16 · Flow tunes tested over the first day (pilots)
+
+- The flow tunes were played for a whole first day with a stand-in player who buys what fixes the jam in front of them (tools/daylab.ts). Why: the coordinator asked that jams hand off from one area to the next as upgrades land, never a step back.
+- Found: in last night's tunes 1 and 2 the waiting area filled by minute 13. The 4-seat plane was the real first jam; the security line only backed up behind it. Tunes 1 and 2 now have slower desks (1: scanner 8 s, kiosk 9 s, arrivals every 8.5 s; 2: kiosk 11.5 s, scanner 7 s, arrivals every 9 s), so a desk jams first and clears after 2 to 3 hours of upgrades.
+- New tune "1+2 mix: kiosk, then security" (arrivals every 8.5 s, kiosk 10 s, scanner 7 s, pairs).
+- Tune 3 (plane leaves short) is unchanged: it stays calm for about 90% of the first hour, and no setting tried made a short plane last long enough to be a jam.
+- Also found, for the upgrade work: security has no big one-time fix like a second kiosk, so a slow scanner can jam all day (a lab-only second scanner clears it by hour 3 or 4); every tune goes calm from about hour 3 for the rest of day 1; money a minute drops 10 to 20% around hour 3 to 4 because café money falls when the waiting area empties; and on the 4-zone upgrade pilot, with the plane stretch at tier 5, the waiting area stays full all of day 1 (moving the stretch to tier 2 brings the hand-offs back).
+- New tools: tools/daylab.ts (first hour and day, two upgrade layouts) and tools/daysweep.ts (tries many tunes for the smoothest hand-off).
+
 ## 0.6.0 · 2026-12-16 · One walking pace, flow tunes and a flow lab (pilots)
 
 - Every walk in the terminal follows a route on the floor that the rules and the drawing share (src/game/routes.ts), and takes as long as that route is long at one walking pace. Why: before, each stretch had a fixed time, so people walked at about 80, 90 and 43 units a second on three stretches and 45 in the lines. The walking speed upgrade now speeds up every walk.

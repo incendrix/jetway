@@ -51,6 +51,8 @@ Each frame: the rules move forward a little, then the drawing reads the result. 
 | `tools/simulate.ts` | Headless simulator. `npm run simulate` runs it. |
 | `tools/flowlab.ts` | Flow lab: plays a flow tune many times and measures the opening and the first jams. |
 | `tools/flowsweep.ts` | Tries hundreds of flow tunes in the flow lab and lists the best. |
+| `tools/daylab.ts` | Day lab: plays a tune for an hour or a day with a player who buys what fixes the current jam, and shows where the jam is, hour by hour. |
+| `tools/daysweep.ts` | Tries many tunes in the day lab and lists the ones whose jams hand off best. |
 | `public/` | Files copied as-is into the build, like the icon. |
 | `.github/workflows/build.yml` | The robot that builds (and can publish) the game on every push. |
 | `package.json` | The project's ID card: name, packages, commands. |

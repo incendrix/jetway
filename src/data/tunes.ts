@@ -6,9 +6,10 @@
  * fast everyone walks, how big the waiting area is, and who is already in
  * the terminal when it opens. Upgrades build on top of these.
  *
- * Each tune was picked from many test runs (tools/flowlab.ts) so the first
- * few minutes are calm but not perfect, and the first real jam shows up
- * after a couple of rounds of upgrades. They differ in WHICH jam shows up
+ * Each tune was picked from many test runs (tools/flowlab.ts for the opening,
+ * tools/daylab.ts for the first hour and day) so the first few minutes are
+ * calm but not perfect, the first real jam shows up after a couple of rounds
+ * of upgrades, and it clears once the player buys the fix. They differ in WHICH jam shows up
  * first, so you can feel which start you like. Switch between them in the
  * developer panel; switching starts the run again.
  *
@@ -55,11 +56,11 @@ export const tuneList: FlowTune[] = [
     id: 'security',
     label: '1: Security backs up',
     blurb:
-      'Busy desks from the start. Around minute 14, after about 7 upgrades, the waiting area fills and the security line backs up. Some people tap through the kiosk in a moment.',
+      'Busy scanner from the start. Around minute 15 to 20 the waiting area fills and the security line backs up. Security stays the jam for 2 to 3 hours of upgrades, then clears. Some people tap through the kiosk in a moment.',
     flow: 'quick',
-    arrivalSeconds: 8,
-    kioskSeconds: 7,
-    scanSeconds: 6,
+    arrivalSeconds: 8.5,
+    kioskSeconds: 9,
+    scanSeconds: 8,
     walkPace: 60,
     waitingRoom: 30,
     opening: { waiting: 5, atKiosk: 1, atScanner: 1, inKioskLine: 1, inSecurityLine: 1, firstArrivalSeconds: 3 },
@@ -68,20 +69,33 @@ export const tuneList: FlowTune[] = [
     id: 'kiosk',
     label: '2: Kiosk line builds',
     blurb:
-      'The kiosk is the busy desk. Between minutes 9 and 16, after 5 to 8 upgrades, a line builds at check-in (in about 1 run in 4, security backs up first). Desk times vary a little.',
-    flow: 'wobble',
-    arrivalSeconds: 8.5,
-    kioskSeconds: 8.75,
-    scanSeconds: 5,
+      'The kiosk is the slow desk. A line starts building at check-in within the first 5 minutes and grows for about 2 hours, until a second kiosk opens. Some people arrive in pairs.',
+    flow: 'pairs',
+    arrivalSeconds: 9,
+    kioskSeconds: 11.5,
+    scanSeconds: 7,
     walkPace: 60,
     waitingRoom: 30,
     opening: { waiting: 6, atKiosk: 1, atScanner: 1, inKioskLine: 0, inSecurityLine: 0, firstArrivalSeconds: 2 },
   },
   {
+    id: 'mix',
+    label: '1+2 mix: kiosk, then security',
+    blurb:
+      'Both desks are busy. A small kiosk line from about minute 7, then the security line backs up around minute 20 to 35. Both clear in about 2 hours. Some people arrive in pairs.',
+    flow: 'pairs',
+    arrivalSeconds: 8.5,
+    kioskSeconds: 10,
+    scanSeconds: 7,
+    walkPace: 60,
+    waitingRoom: 30,
+    opening: { waiting: 5, atKiosk: 1, atScanner: 1, inKioskLine: 1, inSecurityLine: 1, firstArrivalSeconds: 3 },
+  },
+  {
     id: 'plane',
     label: '3: Plane leaves short',
     blurb:
-      'A quieter terminal with few lines. Between minutes 10 and 14, after about 5 upgrades, planes start leaving with an empty seat. Some people arrive in pairs.',
+      'A quiet terminal. Now and then a plane leaves with an empty seat, but no line builds in the first hour, so there is little to fix. Some people arrive in pairs.',
     flow: 'pairs',
     arrivalSeconds: 14,
     kioskSeconds: 9,
@@ -93,7 +107,7 @@ export const tuneList: FlowTune[] = [
   {
     id: 'before',
     label: 'Dec 15 numbers',
-    blurb: 'Last round\'s numbers with the new walking, for comparison: desks mostly idle, security backs up around minute 22.',
+    blurb: 'Last round\'s numbers with the new walking, for comparison: desks mostly idle, and the waiting area fills around minute 18.',
     flow: 'quick',
     arrivalSeconds: 9,
     kioskSeconds: 5,
@@ -104,7 +118,7 @@ export const tuneList: FlowTune[] = [
   },
 ];
 
-/** My pick (Dec 16): the steadiest of the three, and the jam Cory named first. */
+/** My pick (Dec 16, still): the jam Cory named first, and it clears once the scanner is upgraded. */
 export const DEFAULT_TUNE = 'security';
 
 const tunes = new Map<string, FlowTune>(tuneList.map((t) => [t.id, t]));
