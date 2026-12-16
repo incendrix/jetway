@@ -13,6 +13,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balance, baseStats } from '../src/data/balance.ts';
 import { rewards } from '../src/data/rewards.ts';
+import { getTune, tuneList } from '../src/data/tunes.ts';
+import { passLaneRoute, routeLength, scannerSpot, toCheckinRoute, toWaitingRoute, waitSpot } from '../src/game/routes.ts';
 import { upgrades } from '../src/data/upgrades.ts';
 import { advance, groupsClosed, isHeld, rowOf, seatsFor, zoneOf } from '../src/game/simulation.ts';
 import { KIOSK_LINE, SPACING, securityLine, snakeRopes } from '../src/game/lines.ts';
@@ -79,7 +81,7 @@ test('nobody is served before they have walked up to the front of their line', (
   let served = 0;
   const wasQueued = new Map<number, number>();
   // Small steps, so the last place we saw them is at most one step of walking from where they were served.
-  const oneStep = balance.lines.walkUnitsPerSecond * 0.1;
+  const oneStep = getTune(s.tune).walkPace * 0.1;
   for (let t = 0; t < 600; t += 0.1) {
     advance(s, 0.1);
     const st = s;
@@ -411,9 +413,9 @@ test('the game opens balanced: a full first plane, someone at each desk, a coupl
   const s = newGame(4);
   advance(s, 0.2);
   const at = (stage: string) => s.passengers.filter((p) => p.stage === stage).length;
-  assert.equal(at('waiting') + at('toZone'), balance.opening.waiting);
-  assert.equal(at('checkin'), balance.opening.atKiosk);
-  assert.equal(at('scanning'), balance.opening.atScanner);
+  assert.equal(at('waiting') + at('toZone'), getTune(s.tune).opening.waiting);
+  assert.equal(at('checkin'), getTune(s.tune).opening.atKiosk);
+  assert.equal(at('scanning'), getTune(s.tune).opening.atScanner);
   const seats = seatsFor(computeStats(s));
   while (s.flightsLanded < 1) advance(s, 0.5);
   assert.equal(s.passengersServed, seats, 'the first plane leaves full');
@@ -434,7 +436,7 @@ test('people walk in steadily, not in batches', () => {
     perTenSeconds.push(n);
   }
   const total = perTenSeconds.reduce((a, b) => a + b, 0);
-  const expected = 180 / baseStats.arrivalSeconds;
+  const expected = 180 / getTune(s.tune).arrivalSeconds;
   assert.ok(total > expected * 0.6 && total < expected * 1.4, `${total} walked in over 3 minutes`);
   assert.ok(Math.max(...perTenSeconds) <= 4, `a batch: ${perTenSeconds.join(' ')}`);
 });
@@ -492,4 +494,47 @@ test('with the pairs style, a pair at the front checks in together', () => {
     }
   });
   assert.ok(together > 0, 'no pair was served together');
+});
+
+test('every walk takes as long as its route at one walking pace', () => {
+  const s = newGame(21);
+  const pace = getTune(s.tune).walkPace;
+  const seen = new Map<number, string>();
+  let checked = 0;
+  for (let t = 0; t < 400; t += 0.1) {
+    advance(s, 0.1);
+    for (const p of s.passengers) {
+      if (seen.get(p.id) === p.stage) continue;
+      seen.set(p.id, p.stage);
+      if (p.stage === 'toCheckin' && !p.pair) {
+        const route = p.boardingPass ? passLaneRoute() : toCheckinRoute();
+        assert.ok(Math.abs(p.duration - routeLength(route) / pace) < 0.01, 'walk to check-in');
+        checked++;
+      }
+      if (p.stage === 'toWaiting') {
+        const route = toWaitingRoute(scannerSpot(p.booth), p.booth, waitSpot(p.id));
+        assert.ok(Math.abs(p.duration - routeLength(route) / pace) < 0.01, 'walk to the waiting area');
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 10);
+});
+
+test('every flow tune opens with its own crowd and fills the first plane', () => {
+  for (const t of tuneList) {
+    const s = newGame(5);
+    s.tune = t.id;
+    s.flow = t.flow;
+    advance(s, 0.2);
+    const at = (stage: string) => s.passengers.filter((p) => p.stage === stage).length;
+    assert.equal(at('waiting') + at('toZone'), t.opening.waiting, t.id);
+    assert.equal(at('checkin'), t.opening.atKiosk, t.id);
+    assert.equal(at('checkinQueue'), t.opening.inKioskLine, t.id);
+    assert.equal(at('securityQueue'), t.opening.inSecurityLine, t.id);
+    assert.equal(computeStats(s).arrivalSeconds, t.arrivalSeconds, t.id);
+    const seats = seatsFor(computeStats(s));
+    while (s.flightsLanded < 1) advance(s, 0.5);
+    assert.equal(s.passengersServed, seats, `${t.id}: the first plane leaves full`);
+  }
 });

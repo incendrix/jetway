@@ -13,7 +13,12 @@
  * seconds, with no screen at all.
  */
 import { balance, baseStats } from '../data/balance.ts';
-import { FAST_LINE, GATE_LINE, KIOSK_LINE, SPACING, securityLine } from './lines.ts';
+import { FAST_LINE, GATE_LINE, KIOSK_LINE, SPACING, securityLine, type Point } from './lines.ts';
+import {
+  ARRIVALS_EXIT, PASS_LANE, boxSpot, kioskSpot, passLaneRoute, routeLength, scannerSpot, toCheckinRoute,
+  toGateRoute, toSecurityRoute, toWaitingRoute, toZoneRoute, waitSpot,
+} from './routes.ts';
+import { getTune } from '../data/tunes.ts';
 import { chance, random } from './rng.ts';
 import { computeStats, type Stats } from './stats.ts';
 import { checkMilestones, landingMilestoneMult } from './milestones.ts';
@@ -140,6 +145,7 @@ function handOutSeats(state: GameState, s: Stats): void {
 /** A new traveller, just through the side entrance. */
 function newPassenger(state: GameState, s: Stats): Passenger {
   const boardingPass = chance(state, s.passShare);
+  const walk = walkSeconds(state, boardingPass ? passLaneRoute() : toCheckinRoute(), s);
   return {
     id: state.nextId++,
     flight: 0,
@@ -154,8 +160,8 @@ function newPassenger(state: GameState, s: Stats): Passenger {
     pair: 0,
     second: false,
     stage: 'toCheckin',
-    timer: balance.walk.entranceToCheckin,
-    duration: balance.walk.entranceToCheckin,
+    timer: walk,
+    duration: walk,
     booth: -1,
     pos: 0,
     cabinPhase: 'walking',
@@ -186,7 +192,7 @@ function spawnPassengers(state: GameState, dt: number, s: Stats): void {
       q.boardingPass = false;
       q.pair = p.id;
       p.pair = q.id;
-      q.timer += 0.5; // a step behind
+      q.timer = p.timer + 0.3; // the same walk, a step behind
       q.duration = q.timer;
       state.passengers.push(q);
       people = 2;
@@ -204,7 +210,8 @@ function spawnPassengers(state: GameState, dt: number, s: Stats): void {
  */
 function openTheTerminal(state: GameState, s: Stats): void {
   state.opened = true;
-  const o = balance.opening;
+  const o = getTune(state.tune).opening;
+  const kiosk = getTune(state.tune).kioskSeconds;
   for (let i = 0; i < o.waiting; i++) {
     const p = newPassenger(state, s);
     setStage(p, 'waiting');
@@ -214,8 +221,8 @@ function openTheTerminal(state: GameState, s: Stats): void {
   for (let i = 0; i < o.atKiosk; i++) {
     const p = newPassenger(state, s);
     p.boardingPass = false;
-    setStage(p, 'checkin', balance.checkin.serviceSeconds);
-    p.timer = balance.checkin.serviceSeconds * 0.4; // part way through
+    setStage(p, 'checkin', kiosk);
+    p.timer = kiosk * 0.4; // part way through
     p.booth = i;
     state.passengers.push(p);
   }
@@ -224,6 +231,22 @@ function openTheTerminal(state: GameState, s: Stats): void {
     setStage(p, 'scanning', s.scanSeconds);
     p.timer = s.scanSeconds * 0.5;
     p.booth = 0;
+    state.passengers.push(p);
+  }
+  // People already standing at the front of the lines, one step apart.
+  for (let i = 0; i < o.inKioskLine; i++) {
+    const p = newPassenger(state, s);
+    p.boardingPass = false;
+    setStage(p, 'checkinQueue');
+    p.lineDist = i * SPACING;
+    state.checkinQueue.push(p.id);
+    state.passengers.push(p);
+  }
+  for (let i = 0; i < o.inSecurityLine; i++) {
+    const p = newPassenger(state, s);
+    setStage(p, 'securityQueue');
+    p.lineDist = i * SPACING;
+    state.securityQueue.push(p.id);
     state.passengers.push(p);
   }
   state.arriveTimer = o.firstArrivalSeconds;
@@ -238,7 +261,7 @@ function wobble(state: GameState, seconds: number, amount: number): number {
 function kioskSeconds(state: GameState, pair: boolean): number {
   const f = balance.flow;
   if (state.flow === 'quick' && chance(state, f.quickShare)) return f.quickSeconds; // instant check-in
-  const t = wobble(state, balance.checkin.serviceSeconds, f.serviceWobble);
+  const t = wobble(state, getTune(state.tune).kioskSeconds, f.serviceWobble);
   return pair ? t * f.pairServiceMult : t;
 }
 
@@ -281,10 +304,23 @@ function waitingHasRoom(state: GameState, s: Stats): boolean {
 }
 
 /** Head for the security line. Everyone steps in at the back of the snake and walks it. */
-function goToSecurity(_state: GameState, p: Passenger, s: Stats, seconds: number): void {
+function goToSecurity(state: GameState, p: Passenger, s: Stats): void {
+  // From the kiosk, or from the top of the pass holders' lane.
+  const from = p.stage === 'checkin' ? kioskSpot(p.booth) : PASS_LANE[PASS_LANE.length - 1];
+  const fast = p.fastPass && s.fastLane >= 1;
   p.lineDist = securityLine(s.securityPlaces).length;
   p.second = false;
-  setStage(p, 'toSecurity', seconds);
+  setStage(p, 'toSecurity', walkSeconds(state, toSecurityRoute(from, s.securityPlaces, fast), s));
+}
+
+/** Walking pace in layout units a second: one pace for everyone, sped up by the walking speed upgrade. */
+export function walkPace(state: GameState, s: Stats): number {
+  return getTune(state.tune).walkPace * (s.walkRowsPerSecond / baseStats.walkRowsPerSecond);
+}
+
+/** Seconds to walk a route at the walking pace. */
+function walkSeconds(state: GameState, route: Point[], s: Stats): number {
+  return routeLength(route) / walkPace(state, s);
 }
 
 /**
@@ -293,7 +329,7 @@ function goToSecurity(_state: GameState, p: Passenger, s: Stats, seconds: number
  * on. Nobody is served until they've actually walked up to the front.
  */
 function walkLines(state: GameState, dt: number, s: Stats, byId: Map<number, Passenger>): void {
-  const speed = balance.lines.walkUnitsPerSecond * (s.walkRowsPerSecond / baseStats.walkRowsPerSecond);
+  const speed = walkPace(state, s);
   const lines: [number[], number][] = [[state.checkinQueue, 0], [state.securityQueue, 0], [state.fastQueue, 0], [state.gateLine, SPACING]];
   for (const [ids, front] of lines) {
     ids.forEach((id, i) => {
@@ -310,7 +346,6 @@ function atFront(ids: number[], front: number, byId: Map<number, Passenger>): bo
 }
 
 function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<number, Passenger>): void {
-  const w = balance.walk;
   for (const p of state.passengers) {
     switch (p.stage) {
       case 'toCheckin':
@@ -319,7 +354,7 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
           setStage(p, 'checkinQueue');
           state.checkinQueue.push(p.id);
         } else if (securityHasRoom(state, s)) {
-          goToSecurity(state, p, s, w.checkinToSecurity); // along the roped lane by the wall
+          goToSecurity(state, p, s); // along the roped lane by the wall
         } // else: wait at the end of the lane until the security line has room
         break;
       case 'checkin':
@@ -329,7 +364,7 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
           p.carryOn = false; // the bag disappears onto the belt, never to be seen again
           earn(state, s.bagFee * state.tweaks.income, 'bags');
         }
-        goToSecurity(state, p, s, w.checkinToSecurity);
+        goToSecurity(state, p, s);
         break;
       case 'toSecurity':
         if (!countDown(p, dt)) break;
@@ -344,7 +379,8 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
         break;
       case 'scanning':
         // Scanned, but the scanner holds them until the waiting area has room.
-        if (countDown(p, dt) && waitingHasRoom(state, s)) setStage(p, 'toWaiting', w.securityToWaiting);
+        if (countDown(p, dt) && waitingHasRoom(state, s))
+          setStage(p, 'toWaiting', walkSeconds(state, toWaitingRoute(scannerSpot(p.booth), p.booth, waitSpot(p.id)), s));
         break;
       case 'toWaiting':
         if (countDown(p, dt)) {
@@ -368,9 +404,12 @@ function moveThroughTerminal(state: GameState, dt: number, s: Stats, byId: Map<n
   const busy = new Set(state.passengers.filter((p) => p.stage === 'checkin').map((p) => p.booth));
   for (let b = 0; b < s.checkinBooths && atFront(state.checkinQueue, 0, byId); b++) {
     if (busy.has(b)) continue;
+    const first = byId.get(state.checkinQueue[0])!;
+    const partner = first.pair ? byId.get(state.checkinQueue[1] ?? -1) : undefined;
+    const together = !!partner && partner.id === first.pair;
+    // The first of a pair waits at the front for their partner to catch up.
+    if (together && partner.lineDist > SPACING + 0.01) break;
     const p = byId.get(state.checkinQueue.shift()!)!;
-    const partner = p.pair ? byId.get(state.checkinQueue[0] ?? -1) : undefined;
-    const together = !!partner && partner.id === p.pair && partner.lineDist <= SPACING + 0.01;
     const seconds = kioskSeconds(state, together);
     setStage(p, 'checkin', seconds);
     p.booth = b;
@@ -473,7 +512,7 @@ function runPlane(state: GameState, dt: number, s: Stats, watching: boolean, byI
     if (closed) {
       if (p.stage !== 'zoneBox' && !isBoardingOrAboard(p)) rebook(state, p);
     } else if (p.stage === 'waiting') {
-      setStage(p, 'toZone', balance.walk.waitingToZone);
+      setStage(p, 'toZone', walkSeconds(state, toZoneRoute(waitSpot(p.id), boxSpot(zoneOf(p, s), 0)), s));
     }
   }
 
@@ -547,7 +586,7 @@ function board(state: GameState, dt: number, s: Stats, watching: boolean, byId: 
         s.backToFront >= 1
           ? box.reduce((a, b) => (b.lineRank < a.lineRank ? b : a))
           : box[Math.floor(random(state) * box.length)];
-      setStage(next, 'toGate', balance.walk.boxToLine);
+      setStage(next, 'toGate', walkSeconds(state, toGateRoute(boxSpot(zoneOf(next, s), 0)), s));
       plane.releaseTimer = g.releaseSeconds;
       break;
     }
@@ -735,8 +774,8 @@ function unload(state: GameState, dt: number, s: Stats): void {
       a.pos = Math.min(a.pos, next);
       if (a.pos <= -c.jetwayRows) {
         a.phase = 'exit';
-        a.timer = balance.walk.bridgeToExit;
-        a.duration = balance.walk.bridgeToExit;
+        a.timer = walkSeconds(state, ARRIVALS_EXIT, s);
+        a.duration = a.timer;
       }
     }
   }

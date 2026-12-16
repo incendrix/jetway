@@ -7,6 +7,7 @@
  * one place where "what does level 3 do?" is worked out.
  */
 import { balance, baseStats, type StatKey } from '../data/balance.ts';
+import { getTune } from '../data/tunes.ts';
 import { upgrades, type Effect, type UpgradeDef } from '../data/upgrades.ts';
 import type { GameState } from './state.ts';
 
@@ -19,7 +20,9 @@ function apply(value: number, effect: Effect, times: number): number {
 /** Work out every stat from upgrade levels. Pass `levelsOverride` to ask "what if". */
 export function computeStats(state: GameState, levelsOverride?: Record<string, number>): Stats {
   const levels = levelsOverride ?? state.levels;
-  const s: Stats = { ...baseStats };
+  // The flow tune sets where some numbers start; upgrades build on top.
+  const t = getTune(state.tune);
+  const s: Stats = { ...baseStats, arrivalSeconds: t.arrivalSeconds, scanSeconds: t.scanSeconds, waitingRoom: t.waitingRoom };
   for (const u of upgrades) {
     const level = levels[u.id] ?? 0;
     if (level <= 0) continue;

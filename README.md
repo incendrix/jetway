@@ -4,7 +4,7 @@ An original idle game about running airports. Passengers book online, check in, 
 
 It's built as a web game first, so it plays in any browser, and will later be wrapped into an iPhone app with Capacitor.
 
-**Status:** first playtest build, on layout version 3. One airport, one gate, a 4-seat plane you can stretch to 12 seats, the whole passenger trip from the side entrance to their seat in a steady stream through closed roped lines, a plane that unloads before it boards, aisle jams, and 17 upgrades. The look is a plain placeholder while the real one is designed.
+**Status:** first playtest build, on layout version 3. One airport, one gate, a 4-seat plane you can stretch to 12 seats, the whole passenger trip from the side entrance to their seat in a steady stream through closed roped lines at one walking pace, three pilot flow tunes to switch between, a plane that unloads before it boards, aisle jams, and 17 upgrades. The look is a plain placeholder while the real one is designed.
 
 ## How the pieces fit
 
@@ -20,6 +20,7 @@ It's built as a web game first, so it plays in any browser, and will later be wr
           ▼
    src/data/balance.ts    ◀── every tuning number
    src/data/upgrades.ts   ◀── every upgrade: cost, effect, max level
+   src/data/tunes.ts      ◀── flow tunes: how people move at the start
 
    tests/   and   tools/simulate.ts   run src/game with no screen at all
 ```
@@ -34,8 +35,11 @@ Each frame: the rules move forward a little, then the drawing reads the result. 
 | `src/main.ts` | Starting point: starts PixiJS, loads the save, runs the loop. |
 | `src/data/balance.ts` | All the balance numbers. Start experimenting here. |
 | `src/data/upgrades.ts` | Every upgrade as plain data: cost curve, effect, max level, humps. |
+| `src/data/tunes.ts` | Flow tunes: starting numbers for arrivals, desks, walking and the opening crowd. |
 | `src/game/state.ts` | What the game remembers (every passenger's stage), plus save and load. |
 | `src/game/simulation.ts` | The rules: arrivals, queues, zones, the aisle, flights, landing pay. |
+| `src/game/lines.ts` | The roped queue lines, as paths on the floor. |
+| `src/game/routes.ts` | Every walk between two places, as paths on the floor. One walking pace on all of them. |
 | `src/game/stats.ts` | Works out the numbers in effect from the upgrades you own. |
 | `src/game/shop.ts` | Buying upgrade levels. |
 | `src/game/rng.ts` | The game's own seeded random numbers, so a run can be replayed. |
@@ -45,6 +49,8 @@ Each frame: the rules move forward a little, then the drawing reads the result. 
 | `src/dev/devPanel.ts` | The hidden developer panel (sandbox). |
 | `tests/` | Rule tests. `npm test` runs them. |
 | `tools/simulate.ts` | Headless simulator. `npm run simulate` runs it. |
+| `tools/flowlab.ts` | Flow lab: plays a flow tune many times and measures the opening and the first jams. |
+| `tools/flowsweep.ts` | Tries hundreds of flow tunes in the flow lab and lists the best. |
 | `public/` | Files copied as-is into the build, like the icon. |
 | `.github/workflows/build.yml` | The robot that builds (and can publish) the game on every push. |
 | `package.json` | The project's ID card: name, packages, commands. |

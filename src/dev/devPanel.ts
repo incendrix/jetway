@@ -15,6 +15,7 @@
  * Later, the App Store build will leave this panel out.
  */
 import './devPanel.css';
+import { getTune, tuneList } from '../data/tunes';
 import { upgrades } from '../data/upgrades';
 import { advance } from '../game/simulation';
 import { creditAway } from '../game/away';
@@ -107,7 +108,12 @@ export function createDevPanel(holder: { state: GameState }): void {
         button('+$1M', () => (holder.state.cash += 1_000_000)),
       ]),
       row(
-        'Flow style (A: desk times vary a little. B: also some people tap through the kiosk in a moment. C: also some arrive as pairs and check in together)',
+        'Flow tune (a pilot set of starting numbers for walking, desks and arrivals; tapping one starts the run again). ' +
+          getTune(s.tune).blurb,
+        tuneList.map((t) => button(t.label, () => startWithTune(t.id), s.tune === t.id)),
+      ),
+      row(
+        'Flow style, part of each tune (A: desk times vary a little. B: also some people tap through the kiosk in a moment. C: also some arrive as pairs and check in together)',
         FLOW_STYLES.map(([style, name]) => button(name, () => (holder.state.flow = style), s.flow === style)),
       ),
       row(
@@ -135,6 +141,16 @@ export function createDevPanel(holder: { state: GameState }): void {
    * show web pages block pop-ups.)
    */
   let resetArmedUntil = 0;
+
+  /** Start a fresh run from a flow tune. */
+  function startWithTune(id: string): void {
+    deleteSave();
+    const fresh = newGame();
+    fresh.tune = id;
+    fresh.flow = getTune(id).flow;
+    holder.state = fresh;
+    render();
+  }
   function resetButton(): HTMLButtonElement {
     const armed = Date.now() < resetArmedUntil;
     return button(
@@ -142,8 +158,7 @@ export function createDevPanel(holder: { state: GameState }): void {
       () => {
         if (Date.now() < resetArmedUntil) {
           resetArmedUntil = 0;
-          deleteSave();
-          holder.state = newGame();
+          startWithTune(holder.state.tune);
         } else {
           resetArmedUntil = Date.now() + 3000;
           setTimeout(render, 3100); // put the label back if you don't tap again

@@ -51,6 +51,7 @@ import {
   type IncomeState,
   type MilestoneState,
 } from './rewardState.ts';
+import { DEFAULT_TUNE, getTune } from '../data/tunes.ts';
 
 export type Stage =
   | 'toCheckin'
@@ -222,7 +223,7 @@ export interface Tweaks {
 
 export interface GameState {
   /** Bumped whenever the shape of this data changes, so old saves can be handled. */
-  version: 7;
+  version: 8;
   /** Seed for the game's own random numbers (see rng.ts). */
   rng: number;
   /** Total game seconds played. */
@@ -267,7 +268,9 @@ export interface GameState {
   milestones: MilestoneState;
   /** Money earned per minute lately (see income.ts). */
   income: IncomeState;
-  /** How uneven the flow is (see FlowStyle). */
+  /** Which flow tune the run started from (src/data/tunes.ts). */
+  tune: string;
+  /** How uneven the flow is (see FlowStyle). Set by the tune. */
   flow: FlowStyle;
   /** False until the first moment of play sets out the opening crowd (see simulation.ts). */
   opened: boolean;
@@ -278,7 +281,7 @@ export function newGame(seed = newSeed()): GameState {
   const levels: Record<string, number> = {};
   for (const u of upgrades) levels[u.id] = 0;
   return {
-    version: 7,
+    version: 8,
     rng: seed,
     time: 0,
     cash: 0,
@@ -343,14 +346,15 @@ export function newGame(seed = newSeed()): GameState {
     daily: newDailyState(),
     milestones: newMilestoneState(),
     income: newIncomeState(),
-    flow: 'quick',
+    tune: DEFAULT_TUNE,
+    flow: getTune(DEFAULT_TUNE).flow,
     opened: false,
   };
 }
 
 /* ---------- Saving and loading ---------- */
 
-const SAVE_KEY = 'jetway-save-v7';
+const SAVE_KEY = 'jetway-save-v8';
 
 /** Save to the browser's own storage (localStorage), on this device only. */
 export function saveGame(state: GameState): void {
@@ -367,8 +371,8 @@ export function loadGame(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return newGame();
     const data = JSON.parse(raw) as GameState;
-    // Version 7: a steady flow, closed snakes walked end to end, and a set-out opening. Older saves start over.
-    if (data.version !== 7) return newGame();
+    // Version 8: flow tunes and one walking pace on every route. Older saves start over.
+    if (data.version !== 8) return newGame();
     // Upgrades added since this save start at level 0.
     for (const u of upgrades) data.levels[u.id] ??= 0;
     // Away earnings, the daily reward and milestones (filled in for saves made before them).
@@ -404,6 +408,7 @@ export function deleteSave(): void {
     localStorage.removeItem('jetway-save-v4');
     localStorage.removeItem('jetway-save-v5');
     localStorage.removeItem('jetway-save-v6');
+    localStorage.removeItem('jetway-save-v7');
   } catch {
     // Nothing saved, or storage is switched off. Either way, nothing to delete.
   }

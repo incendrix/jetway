@@ -29,6 +29,10 @@ import { FAST_LINE, GATE_LINE, KIOSK_LINE, Path, pt, securityLine, snakeRopes, t
 import { isHeld, rowOf, scheduleSeconds, seatsFor, sideOf, zoneOf } from '../game/simulation';
 import type { Arrival, GameState, Passenger } from '../game/state';
 import { computeStats, type Stats } from '../game/stats';
+import {
+  ARRIVALS_EXIT, BOX_Y, ENTRANCE, FAST_SCANNER, KIOSK_SERVE_Y, KIOSK_X, MAIN_SCANNER, boxSpot, boxX, hash,
+  passLaneRoute, toCheckinRoute, toGateRoute, toSecurityRoute, toWaitingRoute, toZoneRoute, waitSpot,
+} from '../game/routes';
 import { Camera } from './camera';
 
 /** World pixels per layout unit. */
@@ -74,24 +78,10 @@ const along = (pts: Point[], t: number) => {
 
 /* ---------- Where each place is (layout units) ---------- */
 
-const ENTRANCE = pt(10, 958);
-const KIOSK_X = [128, 218, 308];
-const KIOSK_SERVE_Y = 853;
-/** Pass holders walk this lane along the wall, then wait at its top end if security is full. */
-const PASS_LANE = [pt(30, 972), pt(380, 972), pt(380, 872)];
-const MAIN_SCANNER = pt(250, 684);
-const FAST_SCANNER = pt(470, 684);
-/** Mill area inside the rounded waiting area. */
-const WAIT_AREA = { x0: 72, x1: 396, y0: 512, y1: 646 };
 const GATE_SCAN = pt(205, 352);
-const BOX_Y = 370;
 const PRIORITY_X = 170;
-/** Zone z's box: zone 1 (called first, back rows) next to the priority box, then zone 2, and so on. */
-const boxX = (zone: number) => 138 - zone * 32;
 /** The jet bridge, from the gate room end to the plane door. */
 const BRIDGE = new Path([pt(205, 346), pt(205, 318), pt(216, 294), pt(163, 236)]);
-/** Arriving passengers walk out of the bridge, through the gate room, to the arrivals exit. */
-const ARRIVALS_EXIT = [pt(205, 346), pt(205, 336), pt(250, 342), pt(250, 458), pt(538, 458)];
 
 /** The plane parked at Stand 1, nose down; and its taxi routes (x, y, angle). */
 const STAND = { x: 150, y: 190, a: 0 };
@@ -194,11 +184,6 @@ function drawLane(f: Graphics, line: Path, width = 13): void {
 }
 
 /** A steady pseudo-random number from 0 to 1 for an id, so each person mills in their own spot. */
-function hash(id: number, salt: number): number {
-  const x = Math.sin(id * 12.9898 + salt * 78.233) * 43758.5453;
-  return x - Math.floor(x);
-}
-
 /** What the drawing needs to know about every line this frame. */
 interface Lines {
   cell: Map<number, number>; // each person's spot in their zone's box
@@ -451,12 +436,10 @@ export class AirportScene {
       case 'toCheckin':
         if (p.boardingPass) {
           if (p.timer <= 0) return pt(380, 872 + 9 * (at.held.get(p.id) ?? 0)); // waiting for room in security
-          return along([ENTRANCE, ...PASS_LANE], progress);
+            return along(passLaneRoute(), progress);
         }
-      {
         // Along the bottom wall to the back of the check-in snake.
-        return along([ENTRANCE, pt(30, 956), pt(320, 956), KIOSK_LINE.at(KIOSK_LINE.length)], progress);
-      }
+        return along(toCheckinRoute(), progress);
       case 'checkinQueue':
         return KIOSK_LINE.at(p.lineDist);
       case 'checkin': {
@@ -465,11 +448,8 @@ export class AirportScene {
         return along([from, pt(x, KIOSK_SERVE_Y)], quick);
       }
       case 'toSecurity': {
-        const fast = p.fastPass && at.stats.fastLane >= 1;
-        if (fast) return along([from, pt(from.x, 852), pt(400, 852), pt(470, 834), FAST_LINE.at(FAST_LINE.length)], progress);
-        // Across the check-in hall to the back of the security snake.
-        const back = at.security.at(at.security.length);
-        return along([from, pt(from.x, 852), pt(400, 852), pt(back.x, 838), back], progress);
+        // Across the check-in hall to the back of the security snake (or the fast lane).
+        return along(toSecurityRoute(from, at.stats.securityPlaces, p.fastPass && at.stats.fastLane >= 1), progress);
       }
       case 'securityQueue':
         return at.security.at(p.lineDist);
@@ -478,18 +458,17 @@ export class AirportScene {
       case 'scanning':
         return along([from, p.booth === 1 ? FAST_SCANNER : MAIN_SCANNER], quick);
       case 'toWaiting': {
-        const exit = p.booth === 1 ? pt(470, 652) : pt(250, 652);
-        return along([from, exit, this.millSpot(p.id)], progress);
+        return along(toWaitingRoute(from, p.booth, this.millSpot(p.id)), progress);
       }
       case 'waiting':
         return this.millSpot(p.id);
       case 'toZone':
       case 'zoneBox': {
         const spot = boxSpot(zoneOf(p, at.stats), at.cell.get(p.id) ?? 0);
-        return p.stage === 'toZone' ? along([from, pt(from.x, 476), pt(spot.x, 452), spot], progress) : spot;
+        return p.stage === 'toZone' ? along(toZoneRoute(from, spot), progress) : spot;
       }
       case 'toGate':
-        return along([from, pt(from.x, 440), GATE_LINE.at(GATE_LINE.length)], progress);
+        return along(toGateRoute(from), progress);
       case 'gateLine':
         return GATE_LINE.at(p.lineDist);
       case 'gateScan':
@@ -510,8 +489,7 @@ export class AirportScene {
 
   /** A spot on the waiting area's open floor that drifts slowly, so people mill about. */
   private millSpot(id: number): Point {
-    const x = WAIT_AREA.x0 + hash(id, 1) * (WAIT_AREA.x1 - WAIT_AREA.x0);
-    const y = WAIT_AREA.y0 + hash(id, 2) * (WAIT_AREA.y1 - WAIT_AREA.y0);
+    const { x, y } = waitSpot(id);
     const t = this.clock * (0.3 + hash(id, 3) * 0.4);
     return pt(x + Math.sin(t + id) * 4, y + Math.cos(t * 0.8 + id) * 3);
   }
@@ -703,10 +681,6 @@ function boxHeight(capacity: number): number {
 }
 
 /** Spot k in zone z's box: two columns, filling down. */
-function boxSpot(zone: number, k: number): Point {
-  return pt(boxX(zone) + 7 + (k % 2) * 12, BOX_Y + 11 + Math.floor(k / 2) * 13);
-}
-
 /** The rounded waiting area's outline as points (the layout page's curve, traced in short pieces). */
 let atriumCache: number[] | undefined;
 function atriumPath(): number[] {

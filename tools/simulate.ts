@@ -8,6 +8,7 @@
  *   node tools/simulate.ts --minutes 120         a longer run
  *   node tools/simulate.ts --level planeRows=5   start with upgrades
  *   node tools/simulate.ts --seed 42             repeat an exact run
+ *   node tools/simulate.ts --tune before         start from a flow tune (src/data/tunes.ts)
  *   node tools/simulate.ts --flow pairs          try a flow style: wobble, quick or pairs
  *   node tools/simulate.ts --buy                 buy upgrades like a player might: anything new
  *                                                first (when it costs no more than twice the
@@ -22,9 +23,10 @@
  *
  * It needs Node 22 or newer, which runs TypeScript files directly.
  */
-import { upgrades } from '../src/data/upgrades.ts';
 import { advance, seatsFor } from '../src/game/simulation.ts';
-import { buy, canBuy, setLevel } from '../src/game/shop.ts';
+import { setLevel } from '../src/game/shop.ts';
+import { autoBuy as buyOne } from './autobuy.ts';
+import { getTune } from '../src/data/tunes.ts';
 import { newGame, type FlowStyle } from '../src/game/state.ts';
 import { computeStats } from '../src/game/stats.ts';
 
@@ -38,6 +40,11 @@ const minutes = Number(option('minutes') ?? 30);
 const seed = Number(option('seed') ?? 1);
 const autoBuy = args.includes('--buy');
 const state = newGame(seed);
+const tune = option('tune');
+if (tune) {
+  state.tune = tune;
+  state.flow = getTune(tune).flow;
+}
 const flow = option('flow');
 if (flow) state.flow = flow as FlowStyle;
 args.forEach((a, i) => {
@@ -70,21 +77,9 @@ for (let m = 1; m <= minutes; m++) {
       lastServed = state.passengersServed;
     }
     if (autoBuy) {
-      // A new upgrade counts as half price when choosing: players like to try new things.
-      const weight = (id: string, cost: number) => ((state.levels[id] ?? 0) === 0 ? cost / 2 : cost);
-      const pick = upgrades
-        .map((u) => ({ u, check: canBuy(state, u.id) }))
-        .filter((x) => x.check.ok)
-        .sort((a, b) => weight(a.u.id, a.check.cost) - weight(b.u.id, b.check.cost))[0];
-      // Save up for something new that's almost affordable instead of buying another cheap level.
-      const saving = upgrades.some(
-        (u) => (state.levels[u.id] ?? 0) === 0 && canBuy(state, u.id).reason === 'cash' &&
-          pick && canBuy(state, u.id).cost <= pick.check.cost * 2 && (state.levels[pick.u.id] ?? 0) > 0,
-      );
-      if (pick && !saving) {
-        if ((state.levels[pick.u.id] ?? 0) === 0) firstBought[pick.u.id] = m - 1 + (s + 1) / 60;
-        buy(state, pick.u.id);
-      }
+      const wasNew = (id: string) => (state.levels[id] ?? 0) === 1;
+      const id = buyOne(state);
+      if (id && wasNew(id)) firstBought[id] = m - 1 + (s + 1) / 60;
     }
   }
   if (m % Math.max(1, Math.round(minutes / 15)) === 0 || m === minutes) {
