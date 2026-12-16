@@ -20,8 +20,8 @@
 export const baseStats = {
   /**
    * On average, a new traveller walks in the side entrance every this many
-   * seconds, in a steady stream (some gaps shorter, some longer). Set so the
-   * starter plane's seats roughly keep up, and the first upgrades tip it.
+   * seconds, in a steady stream (some gaps shorter, some longer). The flow
+   * tune (tunes.ts) sets the starting value; this is only a fallback.
    */
   arrivalSeconds: 9,
   /** Share of passengers who arrive with a boarding pass from the website (0.1 = 10%). */
@@ -34,11 +34,11 @@ export const baseStats = {
   fastPassOneIn: 20,
   /** 1 once security has a fast lane with its own scanner. Until then fast pass holders queue with everyone. */
   fastLane: 0,
-  /** Seconds the security scanner takes per passenger. */
+  /** Seconds the security scanner takes per passenger. The flow tune sets the starting value. */
   scanSeconds: 2.0,
   /** How many people the roped security line holds. More places = longer ropes. */
   securityPlaces: 96,
-  /** How many people fit in the waiting area. When it's full, the scanner holds people and the security line backs up. */
+  /** How many people fit in the waiting area (the flow tune sets the starting value). When it's full, the scanner holds people and the security line backs up. */
   waitingRoom: 30,
   /** Multiplies what waiting passengers spend at the café. */
   waitingIncomeMult: 1,
@@ -89,31 +89,13 @@ export const balance = {
     pairServiceMult: 1.4,
   },
 
-  /**
-   * The opening (Cory, Dec 15): balanced but not perfect. People already in
-   * the waiting area fill the first plane with a couple left for the next;
-   * someone is at the kiosk and someone at the security scanner.
+
+  /*
+   * Walking pace, the kiosk's time and who is in the terminal at the start
+   * belong to the flow tune (src/data/tunes.ts). Everyone walks at the
+   * tune's one pace on every route (routes.ts) and along every roped line.
    */
-  opening: { waiting: 6, atKiosk: 1, atScanner: 1, firstArrivalSeconds: 2 },
-
-  /** Seconds to walk each stretch of the terminal. */
-  walk: {
-    entranceToCheckin: 4,
-    checkinToSecurity: 3.5,
-    securityToWaiting: 2.5,
-    /** From the waiting area to their zone box, once their flight is next. */
-    waitingToZone: 3,
-    /** From a zone box to the back of the line at the desk. */
-    boxToLine: 1.4,
-    /** Arriving passengers, from the jet bridge out to the arrivals exit. */
-    bridgeToExit: 5,
-  },
-
-  /** Walking along a roped line, in layout units a second (the walking speed upgrade speeds it up). */
-  lines: { walkUnitsPerSecond: 45 },
   checkin: {
-    /** Seconds a kiosk takes per passenger, on average. */
-    serviceSeconds: 5,
     /** Share of passengers who travel with a bag at all. */
     bagChance: 0.85,
     /** Of passengers with a bag who use a kiosk, the share who check it (and pay the fee). */

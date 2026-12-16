@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balance, baseStats } from '../src/data/balance.ts';
+import { getTune, registerTune, tuneList } from '../src/data/tunes.ts';
 import { upgrades } from '../src/data/upgrades.ts';
 import { advance, groupsClosed, isHeld, rowOf, seatsFor, zoneOf } from '../src/game/simulation.ts';
 import { KIOSK_LINE, SPACING, securityLine, snakeRopes } from '../src/game/lines.ts';
@@ -78,7 +79,7 @@ test('nobody is served before they have walked up to the front of their line', (
   let served = 0;
   const wasQueued = new Map<number, number>();
   // Small steps, so the last place we saw them is at most one step of walking from where they were served.
-  const oneStep = balance.lines.walkUnitsPerSecond * 0.1;
+  const oneStep = getTune(s.tune).walkPace * 0.1;
   for (let t = 0; t < 600; t += 0.1) {
     advance(s, 0.1);
     const st = s;
@@ -404,9 +405,9 @@ test('the game opens balanced: a full first plane, someone at each desk, a coupl
   const s = newGame(4);
   advance(s, 0.2);
   const at = (stage: string) => s.passengers.filter((p) => p.stage === stage).length;
-  assert.equal(at('waiting') + at('toZone'), balance.opening.waiting);
-  assert.equal(at('checkin'), balance.opening.atKiosk);
-  assert.equal(at('scanning'), balance.opening.atScanner);
+  assert.equal(at('waiting') + at('toZone'), getTune(s.tune).opening.waiting);
+  assert.equal(at('checkin'), getTune(s.tune).opening.atKiosk);
+  assert.equal(at('scanning'), getTune(s.tune).opening.atScanner);
   const seats = seatsFor(computeStats(s));
   while (s.flightsLanded < 1) advance(s, 0.5);
   assert.equal(s.passengersServed, seats, 'the first plane leaves full');
@@ -427,7 +428,7 @@ test('people walk in steadily, not in batches', () => {
     perTenSeconds.push(n);
   }
   const total = perTenSeconds.reduce((a, b) => a + b, 0);
-  const expected = 180 / baseStats.arrivalSeconds;
+  const expected = 180 / getTune(s.tune).arrivalSeconds;
   assert.ok(total > expected * 0.6 && total < expected * 1.4, `${total} walked in over 3 minutes`);
   assert.ok(Math.max(...perTenSeconds) <= 4, `a batch: ${perTenSeconds.join(' ')}`);
 });
