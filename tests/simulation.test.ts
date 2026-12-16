@@ -12,7 +12,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balance, baseStats } from '../src/data/balance.ts';
-import { getTune, registerTune, tuneList } from '../src/data/tunes.ts';
+import { getTune, tuneList } from '../src/data/tunes.ts';
+import { passLaneRoute, routeLength, scannerSpot, toCheckinRoute, toWaitingRoute, waitSpot } from '../src/game/routes.ts';
 import { upgrades } from '../src/data/upgrades.ts';
 import { advance, groupsClosed, isHeld, rowOf, seatsFor, zoneOf } from '../src/game/simulation.ts';
 import { KIOSK_LINE, SPACING, securityLine, snakeRopes } from '../src/game/lines.ts';
@@ -486,4 +487,47 @@ test('with the pairs style, a pair at the front checks in together', () => {
     }
   });
   assert.ok(together > 0, 'no pair was served together');
+});
+
+test('every walk takes as long as its route at one walking pace', () => {
+  const s = newGame(21);
+  const pace = getTune(s.tune).walkPace;
+  const seen = new Map<number, string>();
+  let checked = 0;
+  for (let t = 0; t < 400; t += 0.1) {
+    advance(s, 0.1);
+    for (const p of s.passengers) {
+      if (seen.get(p.id) === p.stage) continue;
+      seen.set(p.id, p.stage);
+      if (p.stage === 'toCheckin' && !p.pair) {
+        const route = p.boardingPass ? passLaneRoute() : toCheckinRoute();
+        assert.ok(Math.abs(p.duration - routeLength(route) / pace) < 0.01, 'walk to check-in');
+        checked++;
+      }
+      if (p.stage === 'toWaiting') {
+        const route = toWaitingRoute(scannerSpot(p.booth), p.booth, waitSpot(p.id));
+        assert.ok(Math.abs(p.duration - routeLength(route) / pace) < 0.01, 'walk to the waiting area');
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 10);
+});
+
+test('every flow tune opens with its own crowd and fills the first plane', () => {
+  for (const t of tuneList) {
+    const s = newGame(5);
+    s.tune = t.id;
+    s.flow = t.flow;
+    advance(s, 0.2);
+    const at = (stage: string) => s.passengers.filter((p) => p.stage === stage).length;
+    assert.equal(at('waiting') + at('toZone'), t.opening.waiting, t.id);
+    assert.equal(at('checkin'), t.opening.atKiosk, t.id);
+    assert.equal(at('checkinQueue'), t.opening.inKioskLine, t.id);
+    assert.equal(at('securityQueue'), t.opening.inSecurityLine, t.id);
+    assert.equal(computeStats(s).arrivalSeconds, t.arrivalSeconds, t.id);
+    const seats = seatsFor(computeStats(s));
+    while (s.flightsLanded < 1) advance(s, 0.5);
+    assert.equal(s.passengersServed, seats, `${t.id}: the first plane leaves full`);
+  }
 });

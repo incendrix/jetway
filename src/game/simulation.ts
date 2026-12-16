@@ -232,6 +232,22 @@ function openTheTerminal(state: GameState, s: Stats): void {
     p.booth = 0;
     state.passengers.push(p);
   }
+  // People already standing at the front of the lines, one step apart.
+  for (let i = 0; i < o.inKioskLine; i++) {
+    const p = newPassenger(state, s);
+    p.boardingPass = false;
+    setStage(p, 'checkinQueue');
+    p.lineDist = i * SPACING;
+    state.checkinQueue.push(p.id);
+    state.passengers.push(p);
+  }
+  for (let i = 0; i < o.inSecurityLine; i++) {
+    const p = newPassenger(state, s);
+    setStage(p, 'securityQueue');
+    p.lineDist = i * SPACING;
+    state.securityQueue.push(p.id);
+    state.passengers.push(p);
+  }
   state.arriveTimer = o.firstArrivalSeconds;
 }
 

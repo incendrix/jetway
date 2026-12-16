@@ -2,6 +2,19 @@
 
 A plain-English record of what changed in Jetway, newest first. Every change that reaches `main` adds a line here, with the reason.
 
+## 0.6.0 · 2026-12-16 · One walking pace, flow tunes and a flow lab (pilots)
+
+- Every walk in the terminal follows a route on the floor that the rules and the drawing share (src/game/routes.ts), and takes as long as that route is long at one walking pace. Why: before, each stretch had a fixed time, so people walked at about 80, 90 and 43 units a second on three stretches and 45 in the lines. The walking speed upgrade now speeds up every walk.
+- Flow tunes (src/data/tunes.ts): pilot sets of starting numbers for arrivals, the kiosk, the scanner, walking pace, the waiting area and who is in the terminal at the start. The developer panel switches between them, and switching starts the run again. Why: Cory asked for serious iteration on the opening, with a few versions to compare.
+  - 1, Security backs up (the default, my pick): busy desks from the start; around minute 14, after about 7 upgrades, the waiting area fills and the security line backs up.
+  - 2, Kiosk line builds: the kiosk is the busy desk; between minutes 9 and 16 a line builds at check-in.
+  - 3, Plane leaves short: a quieter terminal; between minutes 10 and 14 planes start leaving with an empty seat.
+  - Dec 15 numbers, for comparison.
+- The first of a pair waits at the front of the check-in line for their partner, so pairs always check in together.
+- A tune can start people standing at the front of the check-in and security lines.
+- New tools: tools/flowlab.ts measures the opening and the first jams over many runs; tools/flowsweep.ts tried about 7,500 tunes to find these. The stand-in player that buys upgrades is shared in tools/autobuy.ts. `npm run simulate -- --tune kiosk` runs one tune.
+- Saves use format v8, so old saves start fresh.
+
 ## 0.5.0 · 2026-12-15 · A steady flow, closed lines and a balanced opening
 
 - People walk in at a steady, uneven pace (on average one every 9 seconds), not in batches of 4 whenever a plane leaves. Why: Cory saw the waiting area stuck at 12, then 4 boarding, then 4 more walking in. Now the waiting area turns over.
