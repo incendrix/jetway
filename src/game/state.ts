@@ -38,8 +38,19 @@
  * comes back.
  */
 import { balance, baseStats } from '../data/balance.ts';
+import { rewards } from '../data/rewards.ts';
 import { upgrades } from '../data/upgrades.ts';
 import { newSeed } from './rng.ts';
+import {
+  newAwayState,
+  newDailyState,
+  newIncomeState,
+  newMilestoneState,
+  type AwayState,
+  type DailyState,
+  type IncomeState,
+  type MilestoneState,
+} from './rewardState.ts';
 import { DEFAULT_TUNE, getTune } from '../data/tunes.ts';
 
 export type Stage =
@@ -249,6 +260,14 @@ export interface GameState {
   speed: number;
   features: Features;
   tweaks: Tweaks;
+  /** Away earnings: when you were last here, and what the welcome back card shows (see away.ts). */
+  away: AwayState;
+  /** The seven-day daily login calendar (see daily.ts). */
+  daily: DailyState;
+  /** Flights flown and passengers served milestones reached (see milestones.ts). */
+  milestones: MilestoneState;
+  /** Money earned per minute lately (see income.ts). */
+  income: IncomeState;
   /** Which flow tune the run started from (src/data/tunes.ts). */
   tune: string;
   /** How uneven the flow is (see FlowStyle). Set by the tune. */
@@ -323,6 +342,10 @@ export function newGame(seed = newSeed()): GameState {
     speed: 1,
     features: { pilots: false, managers: false, research: false, tags: true },
     tweaks: { walk: 1, stow: 1, arrivals: 1, flight: 1, income: 1 },
+    away: newAwayState(),
+    daily: newDailyState(),
+    milestones: newMilestoneState(),
+    income: newIncomeState(),
     tune: DEFAULT_TUNE,
     flow: getTune(DEFAULT_TUNE).flow,
     opened: false,
@@ -352,9 +375,27 @@ export function loadGame(): GameState {
     if (data.version !== 8) return newGame();
     // Upgrades added since this save start at level 0.
     for (const u of upgrades) data.levels[u.id] ??= 0;
+    // Away earnings, the daily reward and milestones (filled in for saves made before them).
+    fillRewardDefaults(data);
     return data;
   } catch {
     return newGame();
+  }
+}
+
+/**
+ * Saves from before away earnings, the daily reward and milestones get
+ * those parts filled in, so nobody loses their airport. Milestones already
+ * passed count as reached quietly, with no Miles paid twice.
+ */
+export function fillRewardDefaults(data: GameState): void {
+  data.away ??= newAwayState();
+  data.daily ??= newDailyState();
+  data.income ??= newIncomeState();
+  if (!data.milestones) {
+    data.milestones = newMilestoneState();
+    data.milestones.flights = rewards.milestones.flights.filter((m) => data.flightsLanded >= m.at).length;
+    data.milestones.passengers = rewards.milestones.passengers.filter((m) => data.passengersServed >= m.at).length;
   }
 }
 

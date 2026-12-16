@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balance, baseStats } from '../src/data/balance.ts';
+import { rewards } from '../src/data/rewards.ts';
 import { getTune, tuneList } from '../src/data/tunes.ts';
 import { passLaneRoute, routeLength, scannerSpot, toCheckinRoute, toWaitingRoute, waitSpot } from '../src/game/routes.ts';
 import { upgrades } from '../src/data/upgrades.ts';
@@ -102,7 +103,10 @@ test('every 10 watched landings give a Mile, and a full bar gives a skill point'
   play(s, 900);
   const pr = balance.progress;
   assert.ok(s.flightsLanded >= pr.xpPerSkillPoint, 'enough flights to earn a skill point');
-  assert.equal(s.miles * pr.landingsPerMile + s.mileLandings, s.flightsLanded);
+  // Milestones reached along the way pay their own Miles on top (see rewards.test.ts).
+  const milestoneMiles = [...rewards.milestones.flights.slice(0, s.milestones.flights), ...rewards.milestones.passengers.slice(0, s.milestones.passengers)]
+    .reduce((sum, m) => sum + m.miles, 0);
+  assert.equal((s.miles - milestoneMiles) * pr.landingsPerMile + s.mileLandings, s.flightsLanded);
   assert.ok(s.mileLandings < pr.landingsPerMile);
   assert.equal(s.skillPoints * pr.xpPerSkillPoint + s.xp, s.flightsLanded * pr.xpPerLanding);
   assert.ok(s.xp < pr.xpPerSkillPoint);
@@ -112,7 +116,10 @@ test('landings while nobody is watching give no Miles', () => {
   const s = newGame(18);
   advance(s, 900, { watching: false });
   assert.ok(s.flightsLanded > 10);
-  assert.equal(s.miles, 0);
+  // Only milestone Miles (like 10 flights landed), never landing Miles.
+  const milestoneMiles = [...rewards.milestones.flights.slice(0, s.milestones.flights), ...rewards.milestones.passengers.slice(0, s.milestones.passengers)]
+    .reduce((sum, m) => sum + m.miles, 0);
+  assert.equal(s.miles, milestoneMiles);
   assert.equal(s.mileLandings, 0);
   assert.ok(s.skillPoints > 0, 'experience still counts');
 });

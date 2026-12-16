@@ -21,6 +21,7 @@ import {
 import { getTune } from '../data/tunes.ts';
 import { chance, random } from './rng.ts';
 import { computeStats, type Stats } from './stats.ts';
+import { checkMilestones, landingMilestoneMult } from './milestones.ts';
 import type { Arrival, GameState, Manifest, Passenger, Stage } from './state.ts';
 
 /** The longest slice of time one tick may cover, so fast speeds stay accurate. */
@@ -678,6 +679,8 @@ function takeOff(state: GameState, s: Stats): void {
   let pay = aboard.reduce((sum, p) => sum + balance.tiers[p.tier].landingValue, 0);
   pay += plane.seats.length * balance.flight.feePerSeat;
   if (plane.onTimeBonus) pay *= s.onTimeMult;
+  // Flight milestones add a little to every landing, for good (see milestones.ts).
+  pay *= landingMilestoneMult(state);
   plane.pendingPay = pay * state.tweaks.income;
   plane.pendingPassengers = aboard.length;
 
@@ -710,6 +713,7 @@ function comeBack(state: GameState, s: Stats, watching: boolean): void {
     state.xp -= pr.xpPerSkillPoint;
     state.skillPoints += 1;
   }
+  checkMilestones(state);
   plane.pendingPay = 0;
   plane.pendingPassengers = 0;
 
